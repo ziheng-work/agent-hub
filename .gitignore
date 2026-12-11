@@ -7,3 +7,6 @@ __pycache__/
 ledger.jsonl
 runs/
 .demo/
+
+# 通知密钥
+.env

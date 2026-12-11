@@ -7,6 +7,7 @@
   python hub.py status                # 看账本里各任务的状态
   python hub.py doctor                # 看本机哪些 CLI 可用
   python hub.py remember "一句话"      # 追加到 shared/memory.md
+  python hub.py notify-test           # 给已配置的飞书 / Slack 发一条测试消息
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from typing import Callable
 
 import yaml
 
+import notifiers
 from adapters import REAL, AdapterError, get_adapter
 from ledger import Ledger
 
@@ -45,6 +47,26 @@ class Hub:
         self.ledger = Ledger(self.state / "ledger.jsonl")
         self.ask = ask      # 交互式确认函数；None 表示当前没有人可问
         self.out = out
+        notifiers.load_dotenv(self.root / ".env")
+        self.channels, self.notify_on = notifiers.build(self.cfg.get("notify"))
+
+    def notify(self, ev: dict) -> int:
+        """推送到飞书 / Slack；失败只提示和记账，不影响任务。返回成功的渠道数。"""
+        ok = 0
+        for ch in self.channels:
+            name = type(ch).__name__.lower()
+            try:
+                ch.send(ev)
+                ok += 1
+                self.ledger.append(task_id=ev["task_id"], step="_notify", status="sent",
+                                   channel=name, event=ev["status"])
+            except Exception as e:  # 网络、地址、签名错误都在这里
+                self.out(f"  通知 {name} 失败：{e}")
+                self.ledger.append(task_id=ev["task_id"], step="_notify", status="failed",
+                                   channel=name, event=ev["status"], note=str(e)[:200])
+        if ok:
+            self.out(f"  已通知 {ok} 个渠道")
+        return ok
 
     # ---------- 路由 ----------
     def route(self, task: str, name: str | None = None) -> dict:
@@ -114,9 +136,12 @@ class Hub:
 
         def finish(status: str, note: str = "") -> dict:
             last = self.ledger.last(tid, "_task")
-            if not last or last.get("status") != status:
+            if not last or last.get("status") != status:   # 状态没变就不重复记账和通知
                 self.ledger.append(task_id=tid, route=route["name"], step="_task", status=status,
                                    task=task.strip()[:80], note=note)
+                if status in self.notify_on:
+                    self.notify({"task_id": tid, "route": route["name"], "status": status,
+                                 "task": task.strip()[:200], "note": note})
             self.out(f"结束：{status}" + (f"（{note}）" if note else ""))
             return {"task_id": tid, "status": status, "run_dir": str(run_dir)}
 
@@ -256,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("doctor", help="检查本机 CLI")
     m = sub.add_parser("remember", help="追加一条共享记忆")
     m.add_argument("text")
+    sub.add_parser("notify-test", help="给已配置的飞书 / Slack 发一条测试消息")
     args = ap.parse_args(argv)
 
     if args.cmd == "doctor":
@@ -275,6 +301,13 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT.get(hub.run(args.task, args.route)["status"], 1)
     if args.cmd == "approve":
         return hub.approve(args.task_id)
+    if args.cmd == "notify-test":
+        if not hub.channels:
+            print("没有配置任何通知渠道：在 .env 里填 FEISHU_WEBHOOK 或 SLACK_WEBHOOK")
+            return 1
+        sent = hub.notify({"task_id": "test000000", "route": "default", "status": "completed",
+                           "task": "这是一条来自 agent-hub 的测试消息", "note": "收到说明配置正确"})
+        return 0 if sent == len(hub.channels) else 1
     hub.status()
     return 0
 

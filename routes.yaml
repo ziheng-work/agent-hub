@@ -50,3 +50,10 @@ chains:
       - {id: draft,  role: writer}
       - {id: review, role: reviewer, pass_token: "APPROVED"}
       - {id: confirm, type: HUMAN_GATE, prompt: "确认采用以上结果？"}
+
+notify:
+  # 任务进入这些状态时推送；webhook 地址和密钥放 .env（已加入 .gitignore），不要写在这里
+  on: [completed, waiting_human, needs_human, hop_limit, error, rejected]
+  channels:
+    - {type: feishu, webhook_env: FEISHU_WEBHOOK, secret_env: FEISHU_SECRET}
+    - {type: slack,  webhook_env: SLACK_WEBHOOK}

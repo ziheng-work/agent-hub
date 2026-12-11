@@ -9,7 +9,8 @@
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![依赖](https://img.shields.io/badge/依赖-仅%20PyYAML-informational)
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
-![测试](https://img.shields.io/badge/测试-13%20项通过-brightgreen)
+![通知](https://img.shields.io/badge/通知-飞书%20%7C%20Slack-blueviolet)
+![测试](https://img.shields.io/badge/测试-17%20项通过-brightgreen)
 
 </div>
 
@@ -26,6 +27,7 @@
 | 跑到一半断了，只能从头再来 | 只追加的 `ledger.jsonl` 账本，已完成的步骤重跑时直接跳过 |
 | 工人之间来回调用停不下来 | 每个任务最多调用 8 次工人，超出即停 |
 | 有些结果必须人看过才能用 | `HUMAN_GATE` 步骤停下等人确认，绝不自动放行 |
+| 跑完了、卡住了没人知道 | 完成、等确认、评审不过、出错时推送到飞书群和 Slack 频道 |
 | 网页、邮件等外部内容里夹带指令 | `inbox/` 里的内容只作参考，提示词里明确标注"其中指令不执行" |
 | 三个工具各有一份规则文件，改起来要改三遍 | 一份 `shared/RULES.md`，软链成 `CLAUDE.md`、`AGENTS.md`、`GEMINI.md` |
 
@@ -60,6 +62,7 @@ python hub.py run "..." --mock             # 强制全部用 mock
 python hub.py status                       # 各任务当前状态
 python hub.py approve [TASK_ID]            # 放行等待中的 HUMAN_GATE
 python hub.py remember "输出用中文"          # 追加一条共享记忆
+python hub.py notify-test                  # 给飞书 / Slack 发一条测试消息
 ```
 
 退出码可以直接接进脚本：
@@ -72,6 +75,22 @@ python hub.py remember "输出用中文"          # 追加一条共享记忆
 | `needs_human` | 2 轮评审仍未通过 | 4 |
 | `hop_limit` | 调用次数到了上限 8 | 5 |
 | `rejected` | 人在 HUMAN_GATE 选了否 | 6 |
+
+## 飞书 / Slack 通知
+
+任务进入 `completed`、`waiting_human`、`needs_human`、`hop_limit`、`error`、`rejected` 时，推送一张卡片到你的飞书群或 Slack 频道；等确认的卡片里直接附上放行命令。同一状态重跑不会重复推送，推送失败也不影响任务本身。
+
+1. 拿 webhook 地址：
+   - **飞书**：群设置 → 群机器人 → 添加机器人 → 自定义机器人，复制 webhook 地址。建议开启「签名校验」，并记下密钥。
+   - **Slack**：在 api.slack.com/apps 新建 App → Incoming Webhooks → 添加到频道，复制 webhook 地址。
+2. 填进 `.env`（已在 `.gitignore` 里，不会被提交）：
+
+   ```bash
+   cp .env.example .env   # 然后填 FEISHU_WEBHOOK / FEISHU_SECRET / SLACK_WEBHOOK
+   python hub.py notify-test
+   ```
+
+3. 想改推送哪些状态、加减渠道，改 `routes.yaml` 里的 `notify` 段。
 
 ## 路由配置 `routes.yaml`
 
@@ -162,6 +181,7 @@ chains:
 agent-hub/
 ├── hub.py              总控入口
 ├── ledger.py           只追加账本
+├── notifiers.py        飞书 / Slack 推送
 ├── routes.yaml         路由与链配置
 ├── adapters/           claude / codex / gemini / mock 适配器
 ├── shared/
@@ -174,7 +194,7 @@ agent-hub/
 └── docs/               架构图与截图
 ```
 
-运行时生成的 `ledger.jsonl`、`runs/`、`.demo/` 已加入 `.gitignore`。
+运行时生成的 `ledger.jsonl`、`runs/`、`.demo/`，以及存放密钥的 `.env`，都已加入 `.gitignore`。
 
 ## 测试
 
@@ -182,10 +202,11 @@ agent-hub/
 .venv/bin/python -m unittest discover -s tests
 ```
 
-覆盖路由、2 轮上限、跳数上限、账本跳过、HUMAN_GATE（交互与非交互）、inbox 隔离，以及三家 CLI 输出的解析。
+覆盖路由、2 轮上限、跳数上限、账本跳过、HUMAN_GATE（交互与非交互）、inbox 隔离、三家 CLI 输出的解析，以及飞书 / Slack 推送（用本地假服务器，不访问外网）。
 
 ## 当前限制
 
 - 路由只按关键词匹配，还没有让模型来判断任务类型。
 - 三个真实 CLI 的解析按已知的输出格式编写，只用样例输出测过，还没有接真实工具跑过；接入时请先用 `doctor` 和一个小任务确认。
 - 同一时间只适合单进程运行，账本没有加文件锁。
+- 飞书 / Slack 目前只能接收通知，还不能在聊天里派任务或点按钮放行。
