@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif" font-size="14">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6270"/>
+    </marker>
+    <style>
+      .box{fill:#ffffff;stroke:#5b6270;stroke-width:1.4;rx:8}
+      .hub{fill:#eef4ff;stroke:#3b6fd8;stroke-width:1.8}
+      .worker{fill:#f3fbf4;stroke:#3a9a4f;stroke-width:1.4}
+      .store{fill:#fff8ec;stroke:#c98a1b;stroke-width:1.4}
+      .warn{fill:#fff1f1;stroke:#cc4b4b;stroke-width:1.4}
+      .t{fill:#1f2430;text-anchor:middle}
+      .s{fill:#5b6270;text-anchor:middle;font-size:12px}
+      .l{stroke:#5b6270;stroke-width:1.4;fill:none;marker-end:url(#a)}
+      .d{stroke:#5b6270;stroke-width:1.2;fill:none;stroke-dasharray:5 4;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="880" height="560" fill="#fafbfc"/>
+
+  <!-- 输入 -->
+  <rect class="box" x="30" y="30" width="170" height="56" rx="8"/>
+  <text class="t" x="115" y="54">任务描述</text>
+  <text class="s" x="115" y="73">hub.py run "…"</text>
+
+  <rect class="box" x="30" y="120" width="170" height="56" rx="8"/>
+  <text class="t" x="115" y="144">routes.yaml</text>
+  <text class="s" x="115" y="163">路由 + 链定义</text>
+
+  <rect class="warn" x="30" y="210" width="170" height="56" rx="8"/>
+  <text class="t" x="115" y="234">inbox/</text>
+  <text class="s" x="115" y="253">外部内容 · 只作参考</text>
+
+  <rect class="store" x="30" y="300" width="170" height="56" rx="8"/>
+  <text class="t" x="115" y="324">shared/</text>
+  <text class="s" x="115" y="343">规则 · 记忆 · 技能</text>
+
+  <!-- 总控 -->
+  <rect class="hub" x="280" y="30" width="320" height="326" rx="10"/>
+  <text class="t" x="440" y="56" font-weight="bold">hub.py 总控</text>
+  <rect class="box" x="300" y="72" width="280" height="40" rx="6"/>
+  <text class="t" x="440" y="97">① 关键词路由 → 选链和工人</text>
+  <rect class="box" x="300" y="122" width="280" height="40" rx="6"/>
+  <text class="t" x="440" y="147">② 查账本：已完成的步骤跳过</text>
+  <rect class="box" x="300" y="172" width="280" height="40" rx="6"/>
+  <text class="t" x="440" y="197">③ writer → reviewer（≤ 2 轮）</text>
+  <rect class="box" x="300" y="222" width="280" height="40" rx="6"/>
+  <text class="t" x="440" y="247">④ 跳数上限 8，超出即停</text>
+  <rect class="warn" x="300" y="272" width="280" height="40" rx="6"/>
+  <text class="t" x="440" y="297">⑤ HUMAN_GATE：等人确认</text>
+  <text class="s" x="440" y="334" font-size="11">结果：completed · waiting_human</text>
+  <text class="s" x="440" y="349" font-size="11">needs_human · hop_limit · error</text>
+
+  <path class="l" d="M200,58 H280"/>
+  <path class="l" d="M200,148 H280"/>
+  <path class="d" d="M200,238 H280"/>
+  <path class="l" d="M200,320 H280"/>
+
+  <!-- 适配器 -->
+  <rect class="box" x="680" y="30" width="170" height="56" rx="8"/>
+  <text class="t" x="765" y="54">adapters/</text>
+  <text class="s" x="765" y="73">统一返回 {text, usage, raw}</text>
+  <path class="l" d="M600,58 H680"/>
+
+  <rect class="worker" x="680" y="110" width="170" height="44" rx="8"/>
+  <text class="t" x="765" y="128">claude</text>
+  <text class="s" x="765" y="145">-p --output-format json</text>
+  <rect class="worker" x="680" y="164" width="170" height="44" rx="8"/>
+  <text class="t" x="765" y="182">codex</text>
+  <text class="s" x="765" y="199">exec --json</text>
+  <rect class="worker" x="680" y="218" width="170" height="44" rx="8"/>
+  <text class="t" x="765" y="236">gemini</text>
+  <text class="s" x="765" y="253">-p --output-format json</text>
+  <rect class="box" x="680" y="272" width="170" height="44" rx="8" stroke-dasharray="5 4"/>
+  <text class="t" x="765" y="290">mock</text>
+  <text class="s" x="765" y="307">CLI 未安装时自动顶上</text>
+  <path class="l" d="M765,86 V110"/>
+  <text class="s" x="765" y="340">子进程调用，不加跳过权限的参数</text>
+
+  <!-- 输出 -->
+  <rect class="store" x="280" y="420" width="200" height="56" rx="8"/>
+  <text class="t" x="380" y="444">ledger.jsonl</text>
+  <text class="s" x="380" y="463">只追加账本</text>
+  <rect class="store" x="510" y="420" width="200" height="56" rx="8"/>
+  <text class="t" x="610" y="444">runs/&lt;task_id&gt;/</text>
+  <text class="s" x="610" y="463">每步产出 · final.md</text>
+  <rect class="warn" x="30" y="420" width="200" height="56" rx="8"/>
+  <text class="t" x="130" y="444">人</text>
+  <text class="s" x="130" y="463">hub.py approve 放行</text>
+
+  <path class="l" d="M380,356 V420"/>
+  <path class="l" d="M520,356 L600,420"/>
+  <path class="l" d="M290,356 L215,420"/>
+  <path class="d" d="M230,460 H280"/>
+
+  <!-- 软链说明 -->
+  <text x="30" y="520" fill="#5b6270" font-size="12">软链：CLAUDE.md / AGENTS.md / GEMINI.md → shared/RULES.md　　.claude/skills、.agents/skills → shared/skills</text>
+</svg>
