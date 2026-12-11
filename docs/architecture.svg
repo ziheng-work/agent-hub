@@ -20,7 +20,7 @@
   <!-- 输入 -->
   <rect class="box" x="30" y="30" width="170" height="56" rx="8"/>
   <text class="t" x="115" y="54">任务描述</text>
-  <text class="s" x="115" y="73">hub.py run "…"</text>
+  <text class="s" x="115" y="73">命令行 · Slack / 飞书 @</text>
 
   <rect class="box" x="30" y="120" width="170" height="56" rx="8"/>
   <text class="t" x="115" y="144">routes.yaml</text>
@@ -84,8 +84,8 @@
   <text class="t" x="610" y="444">runs/&lt;task_id&gt;/</text>
   <text class="s" x="610" y="463">每步产出 · final.md</text>
   <rect class="warn" x="30" y="420" width="200" height="56" rx="8"/>
-  <text class="t" x="130" y="444">人</text>
-  <text class="s" x="130" y="463">hub.py approve 放行</text>
+  <text class="t" x="130" y="444">人（终端 / 聊天按钮）</text>
+  <text class="s" x="130" y="463">通过 · 否决</text>
 
   <path class="l" d="M380,356 V420"/>
   <path class="l" d="M520,356 L600,420"/>
@@ -93,5 +93,6 @@
   <path class="d" d="M230,460 H280"/>
 
   <!-- 软链说明 -->
-  <text x="30" y="520" fill="#5b6270" font-size="12">软链：CLAUDE.md / AGENTS.md / GEMINI.md → shared/RULES.md　　.claude/skills、.agents/skills → shared/skills</text>
+  <text x="30" y="508" fill="#5b6270" font-size="12">通知与聊天：notifiers.py 推送到飞书群 / Slack 频道；chat/ 让工人在讨论串里各自回复</text>
+  <text x="30" y="530" fill="#5b6270" font-size="12">软链：CLAUDE.md / AGENTS.md / GEMINI.md → shared/RULES.md　　.claude/skills、.agents/skills → shared/skills</text>
 </svg>

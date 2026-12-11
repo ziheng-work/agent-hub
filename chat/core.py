@@ -1,0 +1,200 @@
+"""聊天桥：把 Slack / 飞书里的消息变成 hub 任务，把每一步产出回到讨论串里。
+
+和平台无关。平台适配只需实现 Platform 的 post()，并在收到消息、按钮点击时
+调用 Bridge.on_message() / Bridge.on_action()。
+
+派活规则（@ 的顺序就是分工顺序）：
+  @一个工人          → 它单独回答
+  @两个工人          → 前一个写、后一个审（任务命中带确认关卡的路由时，审完还要人点按钮）
+  @三个及以上        → 每个工人各自回答一遍
+  没 @ 工人          → 按 routes.yaml 的关键词路由
+在飞书里只有一个机器人，工人名写在任务开头即可，例如「codex claude 实现排序」。
+"""
+from __future__ import annotations
+
+import queue
+import re
+import threading
+import traceback
+from pathlib import Path
+from typing import Callable
+
+from hub import ROOT, Hub, task_id
+from ledger import Ledger
+
+ROLE = {"writer": "写稿", "reviewer": "评审", "agent": "回答"}
+STATUS = {
+    "completed": "✅ 完成",
+    "waiting_human": "⏸️ 等你确认",
+    "needs_human": "⚠️ 2 轮评审未通过，交给你决定",
+    "hop_limit": "🛑 达到跳数上限",
+    "error": "❌ 出错",
+    "rejected": "🚫 已否决",
+}
+MAX_TEXT = 3500     # 单条消息里最多放多少字，完整内容在 runs/ 里
+
+
+class Platform:
+    """平台适配的接口。agent=None 表示用总控自己的身份发。"""
+    name = "base"
+    allow_env = ""      # 白名单环境变量名
+
+    def post(self, agent: str | None, thread: dict, title: str, text: str,
+             buttons: str | None = None) -> None:
+        raise NotImplementedError
+
+
+def parse_agents(text: str, names: list[str], mentioned: list[str] = ()) -> tuple[list[str], str]:
+    """返回 (按顺序去重的工人列表, 去掉工人名后的任务)。
+    mentioned 是平台 @ 解析出来的工人；文本开头连续写的工人名也算。"""
+    agents = []
+    for a in mentioned:
+        if a not in agents:
+            agents.append(a)
+    rest = text.strip()
+    lower = {n.lower(): n for n in names}
+    while True:
+        m = re.match(r"([A-Za-z]+)[\s,，:：、]*", rest)
+        if not m or m.group(1).lower() not in lower:
+            break
+        a = lower[m.group(1).lower()]
+        if a not in agents:
+            agents.append(a)
+        rest = rest[m.end():]
+    return agents, rest.strip()
+
+
+def plan(hub: Hub, task: str, agents: list[str]) -> list[dict]:
+    """把 @ 了谁变成一个或多个路由字典。"""
+    if not agents:
+        return [hub.route(task)]
+    if len(agents) == 2:
+        writer, reviewer = agents
+        chain = "write_review"
+        base = hub.route(task)["chain"]       # 命中「发布」这类带确认关卡的链就沿用它
+        roles = {s.get("role") for s in hub.cfg["chains"][base]["steps"]}
+        if {"writer", "reviewer"} <= roles:
+            chain = base
+        return [{"name": f"chat-{chain}-{writer}-{reviewer}", "chain": chain,
+                 "writer": writer, "reviewer": reviewer}]
+    return [{"name": f"chat-{a}", "chain": "single", "agent": a} for a in agents]
+
+
+class Bridge:
+    def __init__(self, platform: Platform, root: Path = ROOT, state: Path | None = None,
+                 mock: str | None = None, allowed: set[str] | None = None,
+                 sync: bool = False, out: Callable[[str], None] = print):
+        self.p, self.root, self.state, self.mock = platform, root, state, mock
+        self.allowed = set(allowed or ())
+        self.out = out
+        self.threads = Ledger(Path(state or root) / "chat_threads.jsonl")   # task_id → 讨论串
+        self.seen: set[str] = set()
+        self.sync = sync      # 测试用：不起后台线程，直接执行
+        self.q: queue.Queue = queue.Queue()
+        if not sync:
+            threading.Thread(target=self._loop, daemon=True).start()
+
+    def hub(self) -> Hub:
+        # 聊天里没有终端可问：ask=None，HUMAN_GATE 一律停下等按钮
+        return Hub(root=self.root, state=self.state, mock=self.mock, ask=None,
+                   out=lambda s: self.out(f"[{self.p.name}] {s}"))
+
+    # ---------- 平台回调 ----------
+    def on_message(self, msg_id: str, user: str, text: str, mentioned: list[str],
+                   thread: dict) -> None:
+        if msg_id in self.seen:     # 同一条消息 @ 了多个机器人会收到多次
+            return
+        self.seen.add(msg_id)
+        if user not in self.allowed:
+            self.p.post(None, thread, "未授权",
+                        f"你的用户 ID 是 `{user}`。把它加到 `.env` 的 `{self.p.allow_env}` 里，"
+                        "然后重启 `python hub.py serve`。")
+            return
+        hub = self.hub()
+        agents, task = parse_agents(text, list(hub.cfg["agents"]), mentioned)
+        if not task:
+            self.p.post(None, thread, "用法",
+                        "@ 一个工人：它单独回答\n@ 两个工人：前一个写、后一个审\n"
+                        "@ 三个工人：各自回答\n后面直接写任务内容。")
+            return
+        who = "、".join(agents) if agents else "按关键词路由"
+        self.p.post(None, thread, "收到", f"{who}：{task[:200]}")
+        self._submit(("run", thread, task, agents))
+
+    def on_action(self, user: str, tid: str, act: str) -> str:
+        """按钮点击。返回给点按钮的人看的提示。"""
+        if user not in self.allowed:
+            return "你没有权限确认这个任务"
+        if act not in ("approve", "reject"):
+            return "未知操作"
+        self._submit(("decide", tid, act, user))
+        return "已收到，处理中"
+
+    # ---------- 后台执行 ----------
+    def _submit(self, job: tuple) -> None:
+        if self.sync:
+            self._do(job)
+        else:
+            self.q.put(job)
+
+    def _loop(self) -> None:
+        while True:
+            self._do(self.q.get())
+
+    def _do(self, job: tuple) -> None:
+        try:
+            if job[0] == "run":
+                _, thread, task, agents = job
+                for route in plan(self.hub(), task, agents):
+                    self._run(thread, task, route)
+            else:
+                self._decide(*job[1:])
+        except Exception as e:  # 不让一个任务的异常弄死整个服务
+            self.out(traceback.format_exc())
+            thread = job[1] if job[0] == "run" else self._thread_of(job[1])
+            if thread:
+                self.p.post(None, thread, "出错", f"{type(e).__name__}: {e}")
+
+    def _thread_of(self, tid: str) -> dict | None:
+        rec = self.threads.last(tid, "_thread")
+        return rec["thread"] if rec else None
+
+    def _run(self, thread: dict, task: str, route: dict) -> None:
+        tid = task_id(route["name"], task)
+        self.threads.append(task_id=tid, step="_thread", platform=self.p.name,
+                            thread=thread, task=task, route=route)
+        posted = []
+
+        def on_step(ev: dict) -> None:
+            mock = " · mock" if ev["mock"] else ""
+            title = f"{ev['agent']} · {ROLE.get(ev['role'], ev['role'])} 第{ev['round']}轮{mock}"
+            text = ev["text"] if len(ev["text"]) <= MAX_TEXT else \
+                ev["text"][:MAX_TEXT] + f"\n…（已截断，完整内容在 runs/{tid}/）"
+            self.p.post(ev["agent"], thread, title, text)
+            posted.append(ev)
+
+        res = self.hub().run(task, route=route, on_step=on_step)
+        status = res["status"]
+        lines = [f"任务 `{tid}` · 路由 `{route['name']}`"]
+        if not posted:
+            lines.append("账本里已有这些步骤的结果，没有重新调用工人。")
+        if status == "completed":
+            lines.append(f"最终稿在 `runs/{tid}/final.md`")
+        if status == "waiting_human":
+            lines.append("看过上面的稿件后，点下面的按钮。")
+        self.p.post(None, thread, STATUS.get(status, status), "\n".join(lines),
+                    buttons=tid if status == "waiting_human" else None)
+
+    def _decide(self, tid: str, act: str, user: str) -> None:
+        rec = self.threads.last(tid, "_thread")
+        if not rec:
+            self.out(f"找不到任务 {tid} 的讨论串")
+            return
+        hub = self.hub()
+        rc = hub.approve(tid) if act == "approve" else hub.reject(tid)
+        if rc != 0:
+            self.p.post(None, rec["thread"], "已处理过", f"任务 `{tid}` 当前没有在等确认。")
+            return
+        verb = "通过" if act == "approve" else "否决"
+        self.p.post(None, rec["thread"], f"已{verb}", f"由 {user} 操作，继续执行。")
+        self._run(rec["thread"], rec["task"], rec["route"])

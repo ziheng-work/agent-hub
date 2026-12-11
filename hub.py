@@ -4,6 +4,8 @@
 用法：
   python hub.py run "任务描述" [--route NAME] [--mock]
   python hub.py approve [TASK_ID]     # 放行等待中的 HUMAN_GATE
+  python hub.py reject [TASK_ID]      # 否决等待中的 HUMAN_GATE
+  python hub.py serve slack|feishu    # 上线聊天机器人，在 Slack / 飞书里派活
   python hub.py status                # 看账本里各任务的状态
   python hub.py doctor                # 看本机哪些 CLI 可用
   python hub.py remember "一句话"      # 追加到 shared/memory.md
@@ -122,8 +124,11 @@ class Hub:
         return "\n".join(p)
 
     # ---------- 执行 ----------
-    def run(self, task: str, route_name: str | None = None) -> dict:
-        route = self.route(task, route_name)
+    def run(self, task: str, route_name: str | None = None, route: dict | None = None,
+            on_step: Callable[[dict], None] | None = None) -> dict:
+        """route 可直接传一个路由字典（聊天里 @ 了哪些工人就临时拼一个）；
+        on_step 在每个工人真正跑完一步后回调，聊天桥用它把产出发到讨论串。"""
+        route = route or self.route(task, route_name)
         chain = self.cfg["chains"][route["chain"]]
         steps = chain["steps"]
         max_rounds = int(chain.get("max_rounds", 1))
@@ -188,6 +193,10 @@ class Hub:
                 u = res["usage"]
                 self.out(f"  [跳 {hops}/{max_hops}] {sid} 第{rnd}轮 → {tag} "
                          f"(in {u['input_tokens']} / out {u['output_tokens']} tokens)")
+                if on_step:
+                    on_step({"task_id": tid, "step": sid, "round": rnd, "agent": agent,
+                             "role": step["role"], "text": text, "mock": adapter.is_mock,
+                             "hops": hops, "max_hops": max_hops})
 
             if "pass_token" in step:    # 评审步骤
                 lines = text.strip().splitlines()
@@ -212,6 +221,8 @@ class Hub:
         if last and last.get("status") == "approved":
             self.out(f"  跳过 {step['id']}（已由人确认）")
             return "approved"
+        if last and last.get("status") == "rejected" and self.ask is None:
+            return "rejected"   # 没人可问时（聊天、脚本）否决就是最终结果；终端里会重新问
         question = step.get("prompt", "确认继续？")
         self.out(f"  HUMAN_GATE：{question}（产出在 {run_dir.relative_to(self.state)}/）")
         if self.ask is None:    # 没有人可问：记账后停下，绝不自动放行
@@ -232,6 +243,12 @@ class Hub:
         return [e for e in latest.values() if e["status"] == "waiting_human"]
 
     def approve(self, tid: str | None = None) -> int:
+        return self.decide(tid, "approved")
+
+    def reject(self, tid: str | None = None) -> int:
+        return self.decide(tid, "rejected")
+
+    def decide(self, tid: str | None, status: str) -> int:
         waiting = [e for e in self.waiting() if tid in (None, e["task_id"])]
         if not waiting:
             self.out("没有等待确认的步骤")
@@ -241,8 +258,9 @@ class Hub:
             return 1
         e = waiting[0]
         self.ledger.append(task_id=e["task_id"], route=e.get("route"), step=e["step"],
-                           agent="human", status="approved")
-        self.out(f"已放行 {e['task_id']} 的 {e['step']}，用同样的任务描述重跑即可继续")
+                           agent="human", status=status)
+        verb = "放行" if status == "approved" else "否决"
+        self.out(f"已{verb} {e['task_id']} 的 {e['step']}，用同样的任务描述重跑即可继续")
         return 0
 
     def status(self) -> None:
@@ -266,6 +284,30 @@ def doctor(out: Callable[[str], None] = print) -> None:
         out(f"{name:<7} {'可用' if ok else '未安装 → 使用 mock'}")
 
 
+def serve(platform: str, state: str | None, mock: str | None) -> int:
+    from chat.core import Bridge
+    try:
+        if platform == "slack":
+            from chat.slack_bot import SlackPlatform as P
+        else:
+            from chat.feishu_bot import FeishuPlatform as P
+    except ModuleNotFoundError as e:
+        print(f"缺少 SDK：{e.name}。运行 .venv/bin/pip install slack_sdk lark-oapi")
+        return 1
+    cfg = yaml.safe_load((ROOT / "routes.yaml").read_text(encoding="utf-8"))
+    p = P(list(cfg["agents"])) if platform == "slack" else P()
+    allowed = {u.strip() for u in os.environ.get(p.allow_env, "").split(",") if u.strip()}
+    if not allowed:
+        print(f"提示：{p.allow_env} 是空的，所有人发消息都会被拒绝，机器人会回复对方的用户 ID，"
+              "把你自己的 ID 填进 .env 后重启即可。")
+    bridge = Bridge(p, state=Path(state) if state else None, mock=mock, allowed=allowed)
+    try:
+        p.serve(bridge)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="agent-hub：本地多 CLI 总控")
     ap.add_argument("--state", default=os.environ.get("AGENT_HUB_STATE"),
@@ -277,16 +319,24 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--mock", action="store_true", help="强制全部使用 mock 工人")
     a = sub.add_parser("approve", help="放行等待中的 HUMAN_GATE")
     a.add_argument("task_id", nargs="?")
+    rj = sub.add_parser("reject", help="否决等待中的 HUMAN_GATE")
+    rj.add_argument("task_id", nargs="?")
+    sv = sub.add_parser("serve", help="上线聊天机器人（需要 pip install slack_sdk 或 lark-oapi）")
+    sv.add_argument("platform", choices=["slack", "feishu"])
+    sv.add_argument("--mock", action="store_true", help="工人一律用 mock，先把聊天链路跑通")
     sub.add_parser("status", help="查看各任务状态")
     sub.add_parser("doctor", help="检查本机 CLI")
     m = sub.add_parser("remember", help="追加一条共享记忆")
     m.add_argument("text")
     sub.add_parser("notify-test", help="给已配置的飞书 / Slack 发一条测试消息")
     args = ap.parse_args(argv)
+    notifiers.load_dotenv(ROOT / ".env")
 
     if args.cmd == "doctor":
         doctor()
         return 0
+    if args.cmd == "serve":
+        return serve(args.platform, args.state, "always" if args.mock else None)
     if args.cmd == "remember":
         with (ROOT / "shared" / "memory.md").open("a", encoding="utf-8") as f:
             f.write(f"- {args.text.strip()}\n")
@@ -301,6 +351,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT.get(hub.run(args.task, args.route)["status"], 1)
     if args.cmd == "approve":
         return hub.approve(args.task_id)
+    if args.cmd == "reject":
+        return hub.reject(args.task_id)
     if args.cmd == "notify-test":
         if not hub.channels:
             print("没有配置任何通知渠道：在 .env 里填 FEISHU_WEBHOOK 或 SLACK_WEBHOOK")

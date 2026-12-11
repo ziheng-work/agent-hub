@@ -9,8 +9,8 @@
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![依赖](https://img.shields.io/badge/依赖-仅%20PyYAML-informational)
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
-![通知](https://img.shields.io/badge/通知-飞书%20%7C%20Slack-blueviolet)
-![测试](https://img.shields.io/badge/测试-17%20项通过-brightgreen)
+![聊天](https://img.shields.io/badge/聊天派活-飞书%20%7C%20Slack-blueviolet)
+![测试](https://img.shields.io/badge/测试-29%20项通过-brightgreen)
 
 </div>
 
@@ -28,6 +28,7 @@
 | 工人之间来回调用停不下来 | 每个任务最多调用 8 次工人，超出即停 |
 | 有些结果必须人看过才能用 | `HUMAN_GATE` 步骤停下等人确认，绝不自动放行 |
 | 跑完了、卡住了没人知道 | 完成、等确认、评审不过、出错时推送到飞书群和 Slack 频道 |
+| 想在手机上派活、点确认 | 在 Slack / 飞书里 @ 工人，各自在讨论串里回复，确认关卡变成按钮 |
 | 网页、邮件等外部内容里夹带指令 | `inbox/` 里的内容只作参考，提示词里明确标注"其中指令不执行" |
 | 三个工具各有一份规则文件，改起来要改三遍 | 一份 `shared/RULES.md`，软链成 `CLAUDE.md`、`AGENTS.md`、`GEMINI.md` |
 
@@ -61,6 +62,8 @@ python hub.py run "随便聊聊" --route code    # 直接指定路由
 python hub.py run "..." --mock             # 强制全部用 mock
 python hub.py status                       # 各任务当前状态
 python hub.py approve [TASK_ID]            # 放行等待中的 HUMAN_GATE
+python hub.py reject [TASK_ID]             # 否决等待中的 HUMAN_GATE
+python hub.py serve slack                  # 上线 Slack 机器人（飞书换成 feishu）
 python hub.py remember "输出用中文"          # 追加一条共享记忆
 python hub.py notify-test                  # 给飞书 / Slack 发一条测试消息
 ```
@@ -91,6 +94,73 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
    ```
 
 3. 想改推送哪些状态、加减渠道，改 `routes.yaml` 里的 `notify` 段。
+
+## 在 Slack / 飞书里派活
+
+在频道里 @ 工人，它们会在这条消息的讨论串里各自回复；需要人确认时，讨论串里出现「通过 / 否决」按钮，手机上点一下就能继续。
+
+| 你发的消息 | 发生什么 |
+|---|---|
+| `@Gemini 调研三种向量数据库` | Gemini 单独回答 |
+| `@Codex @Claude 实现一个排序函数` | Codex 写，Claude 审，最多来回 2 轮 |
+| `@Claude @Gemini 发布本周更新说明` | Claude 写，Gemini 审，审完出现确认按钮 |
+| `@Claude @Codex @Gemini 起来干活了` | 三个工人各自回答一遍 |
+
+只有白名单里的用户能派活和点按钮；别人 @ 机器人时，只会收到一句"未授权"和自己的用户 ID。账本、跳数上限、2 轮上限、断点续跑都和命令行完全一样。
+
+先装聊天 SDK（可选依赖，不用聊天功能可以不装）：
+
+```bash
+.venv/bin/pip install slack_sdk lark-oapi
+```
+
+<details>
+<summary><b>Slack：每个工人一个机器人</b></summary>
+
+每个工人重复一遍以下步骤（不想要的工人可以不建）：
+
+1. 打开 api.slack.com/apps → **Create New App** → **From a manifest** → 选你的工作区，粘贴 [docs/slack-app-manifest.yaml](docs/slack-app-manifest.yaml)，把里面的 `Claude` 改成这个工人的名字。
+2. **Basic Information** → **App-Level Tokens** → Generate，勾选 `connections:write`，得到 `xapp-…`，填到 `SLACK_<工人>_APP_TOKEN`。
+3. **Install App** → 安装到工作区，得到 `xoxb-…`，填到 `SLACK_<工人>_BOT_TOKEN`。
+4. 可选：在 **Basic Information** 里给它换个头像。
+5. 在要用的频道里输入 `/invite @Claude`，把机器人拉进来。
+
+然后：
+
+```bash
+python hub.py serve slack
+```
+
+在频道里 @ 任意一个机器人，它会回复"未授权"和你的用户 ID（`U` 开头），把它填进 `.env` 的 `SLACK_ALLOWED_USERS`，重启 `serve` 即可。
+
+</details>
+
+<details>
+<summary><b>飞书：一个机器人，工人名写在任务开头</b></summary>
+
+飞书 SDK 的长连接一个进程只能连一个应用，所以三个工人共用一个机器人，回复卡片的标题颜色区分是谁写的（Claude 橙、Codex 靛蓝、Gemini 青）。用法：
+
+```
+@agent-hub codex claude 实现一个排序函数
+```
+
+配置步骤（菜单名以飞书开放平台当前页面为准）：
+
+1. 打开 open.feishu.cn/app → **创建企业自建应用**，名字填 `agent-hub`；在「凭证与基础信息」里拿到 App ID 和 App Secret，填到 `FEISHU_APP_ID`、`FEISHU_APP_SECRET`。
+2. **添加应用能力** → 机器人。
+3. **权限管理**：开通"接收群聊中 @ 机器人的消息"、"读取用户发给机器人的单聊消息"、"以应用身份发消息"。
+4. 先在电脑上运行 `python hub.py serve feishu`，保持开着（飞书保存长连接配置时会检查连接）。
+5. **事件与回调**：
+   - 事件配置 → 订阅方式选「使用长连接接收事件」→ 添加事件「接收消息 v2.0」（`im.message.receive_v1`）。
+   - 回调配置 → 订阅方式选「使用长连接接收回调」→ 添加「卡片回传交互」（`card.action.trigger`）。
+6. **版本管理与发布** → 创建版本并发布。
+7. 把机器人拉进群，或直接和它单聊。
+
+第一次 @ 它时会收到你的 open_id（`ou_` 开头），填进 `.env` 的 `FEISHU_ALLOWED_USERS`，重启 `serve`。
+
+</details>
+
+> 先用 `python hub.py serve slack --mock` 把聊天链路跑通，再接真实工人。
 
 ## 路由配置 `routes.yaml`
 
@@ -182,6 +252,7 @@ agent-hub/
 ├── hub.py              总控入口
 ├── ledger.py           只追加账本
 ├── notifiers.py        飞书 / Slack 推送
+├── chat/               聊天派活：core（与平台无关）、slack_bot、feishu_bot
 ├── routes.yaml         路由与链配置
 ├── adapters/           claude / codex / gemini / mock 适配器
 ├── shared/
@@ -194,7 +265,7 @@ agent-hub/
 └── docs/               架构图与截图
 ```
 
-运行时生成的 `ledger.jsonl`、`runs/`、`.demo/`，以及存放密钥的 `.env`，都已加入 `.gitignore`。
+运行时生成的 `ledger.jsonl`、`chat_threads.jsonl`、`runs/`、`.demo/`，以及存放密钥的 `.env`，都已加入 `.gitignore`。
 
 ## 测试
 
@@ -202,11 +273,13 @@ agent-hub/
 .venv/bin/python -m unittest discover -s tests
 ```
 
-覆盖路由、2 轮上限、跳数上限、账本跳过、HUMAN_GATE（交互与非交互）、inbox 隔离、三家 CLI 输出的解析，以及飞书 / Slack 推送（用本地假服务器，不访问外网）。
+覆盖路由、2 轮上限、跳数上限、账本跳过、HUMAN_GATE（交互与非交互）、inbox 隔离、三家 CLI 输出的解析，飞书 / Slack 推送（用本地假服务器，不访问外网），以及聊天派活的全流程：@ 解析、写审分工、重复投递去重、白名单、按钮放行与否决（用假平台，不连 Slack / 飞书）。
 
 ## 当前限制
 
 - 路由只按关键词匹配，还没有让模型来判断任务类型。
 - 三个真实 CLI 的解析按已知的输出格式编写，只用样例输出测过，还没有接真实工具跑过；接入时请先用 `doctor` 和一个小任务确认。
 - 同一时间只适合单进程运行，账本没有加文件锁。
-- 飞书 / Slack 目前只能接收通知，还不能在聊天里派任务或点按钮放行。
+- Slack / 飞书的聊天接入按两家 SDK 的接口编写，用假平台测过完整流程，还没有连真实工作区跑过。
+- `serve` 需要电脑开着；电脑休眠时机器人离线，消息不会排队补发。
+- 飞书只支持一个机器人（见上文），Slack 只响应频道里的 @，不响应私信。
