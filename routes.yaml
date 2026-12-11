@@ -1,0 +1,52 @@
+defaults:
+  max_hops: 8            # 一个任务内调用工人的总次数上限（跨重跑累计）
+  mock: auto             # auto=CLI 没装就用 mock | always | never
+  timeout_sec: 300
+
+agents:
+  claude: {adapter: claude}
+  codex:  {adapter: codex}
+  gemini: {adapter: gemini}
+
+routes:
+  # 按顺序匹配，第一个命中的生效
+  - name: code
+    match: {keywords: [代码, 重构, bug, 实现]}
+    chain: write_review
+    writer: codex
+    reviewer: claude
+
+  - name: research
+    match: {keywords: [调研, 总结, 对比]}
+    chain: single
+    agent: gemini
+
+  - name: publish
+    match: {keywords: [发布, 上线]}
+    chain: gated_write_review
+    writer: claude
+    reviewer: gemini
+
+  - name: default
+    match: {any: true}
+    chain: single
+    agent: claude
+
+chains:
+  single:
+    steps:
+      - {id: answer, role: agent}
+
+  write_review:
+    max_rounds: 2        # writer→reviewer 最多 2 轮
+    steps:
+      - {id: draft,  role: writer}
+      - {id: review, role: reviewer, pass_token: "APPROVED"}
+      # 未通过则带着意见回到第一步；满 2 轮仍未通过，停下并记为 needs_human
+
+  gated_write_review:
+    max_rounds: 2
+    steps:
+      - {id: draft,  role: writer}
+      - {id: review, role: reviewer, pass_token: "APPROVED"}
+      - {id: confirm, type: HUMAN_GATE, prompt: "确认采用以上结果？"}

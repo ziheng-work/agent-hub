@@ -1,0 +1,31 @@
+"""三个 CLI 工人的统一入口。所有适配器的 run() 都返回 {text, usage, raw}。"""
+from __future__ import annotations
+
+from .base import Adapter, AdapterError
+from .claude import ClaudeAdapter
+from .codex import CodexAdapter
+from .gemini import GeminiAdapter
+from .mock import MockAdapter
+
+REAL: dict[str, type[Adapter]] = {
+    "claude": ClaudeAdapter,
+    "codex": CodexAdapter,
+    "gemini": GeminiAdapter,
+}
+
+
+def get_adapter(name: str, mock: str = "auto") -> Adapter:
+    """mock: auto=CLI 没装就用 mock | always=一律 mock | never=必须用真 CLI。"""
+    if name not in REAL:
+        raise AdapterError(f"未知适配器: {name}")
+    if mock == "always":
+        return MockAdapter(name)
+    real = REAL[name]()
+    if real.available():
+        return real
+    if mock == "never":
+        raise AdapterError(f"{name} 未安装，且 mock=never")
+    return MockAdapter(name)
+
+
+__all__ = ["Adapter", "AdapterError", "MockAdapter", "REAL", "get_adapter"]
