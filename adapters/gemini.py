@@ -11,7 +11,8 @@ class GeminiAdapter(Adapter):
     binary = "gemini"
 
     def build_cmd(self, prompt: str) -> list[str]:
-        return ["gemini", "-p", prompt, "--output-format", "json"]
+        cmd = ["gemini", "-p", prompt, "--output-format", "json"]
+        return cmd + ["-m", self.model] if self.model else cmd
 
     def parse(self, stdout: str) -> dict:
         # 有些版本会在 JSON 前打印日志，从第一个 { 开始解析

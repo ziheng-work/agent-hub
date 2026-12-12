@@ -11,7 +11,8 @@ class CodexAdapter(Adapter):
     binary = "codex"
 
     def build_cmd(self, prompt: str) -> list[str]:
-        return ["codex", "exec", "--json", prompt]
+        cmd = ["codex", "exec", "--json"]
+        return cmd + (["-m", self.model] if self.model else []) + [prompt]
 
     def parse(self, stdout: str) -> dict:
         events, texts, u, errors = [], [], {}, []

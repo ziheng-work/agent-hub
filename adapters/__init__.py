@@ -14,13 +14,14 @@ REAL: dict[str, type[Adapter]] = {
 }
 
 
-def get_adapter(name: str, mock: str = "auto") -> Adapter:
+def get_adapter(name: str, mock: str = "auto", model: str | None = None) -> Adapter:
     """mock: auto=CLI 没装就用 mock | always=一律 mock | never=必须用真 CLI。"""
     if name not in REAL:
         raise AdapterError(f"未知适配器: {name}")
     if mock == "always":
         return MockAdapter(name)
     real = REAL[name]()
+    real.model = model
     if real.available():
         return real
     if mock == "never":

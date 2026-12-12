@@ -135,6 +135,19 @@ class AdapterTest(unittest.TestCase):
             '{"session_id":"s","error":{"type":"Error","message":"Please set an Auth method","code":41}}'))
         self.assertEqual(GeminiAdapter().explain("  "), "")
 
+    def test_model_option(self):
+        c, x, g = ClaudeAdapter(), CodexAdapter(), GeminiAdapter()
+        self.assertNotIn("--model", c.build_cmd("p"))
+        c.model = x.model = g.model = "m1"
+        self.assertEqual(c.build_cmd("p")[-2:], ["--model", "m1"])
+        self.assertEqual(x.build_cmd("p"), ["codex", "exec", "--json", "-m", "m1", "p"])
+        self.assertEqual(g.build_cmd("p")[-2:], ["-m", "m1"])
+
+    def test_mock_agents_env(self):
+        os.environ["AGENT_HUB_MOCK_AGENTS"] = "claude, gemini"
+        self.addCleanup(os.environ.pop, "AGENT_HUB_MOCK_AGENTS", None)
+        self.assertEqual(Hub(ROOT, state=Path(tempfile.mkdtemp())).mock_agents, {"claude", "gemini"})
+
     def test_mock_fallback(self):
         self.assertTrue(adapters.get_adapter("claude", "always").is_mock)
         self.check(adapters.get_adapter("codex", "always").run("# ROLE: writer\n## 任务\nx"))

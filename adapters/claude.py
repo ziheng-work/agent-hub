@@ -11,7 +11,8 @@ class ClaudeAdapter(Adapter):
     binary = "claude"
 
     def build_cmd(self, prompt: str) -> list[str]:
-        return ["claude", "-p", prompt, "--output-format", "json"]
+        cmd = ["claude", "-p", prompt, "--output-format", "json"]
+        return cmd + ["--model", self.model] if self.model else cmd
 
     def parse(self, stdout: str) -> dict:
         raw = json.loads(stdout)

@@ -10,7 +10,7 @@
 ![依赖](https://img.shields.io/badge/依赖-仅%20PyYAML-informational)
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
 ![聊天](https://img.shields.io/badge/聊天派活-飞书%20%7C%20Slack-blueviolet)
-![测试](https://img.shields.io/badge/测试-31%20项通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-33%20项通过-brightgreen)
 
 </div>
 
@@ -246,6 +246,11 @@ chains:
 | codex | `codex exec --json <prompt>` | JSONL 事件流，取最后一条 `agent_message` |
 | gemini | `gemini -p <prompt> --output-format json` | 取 `response`，token 从 `stats.models` 汇总 |
 
+两个可选设置：
+
+- **指定模型**：在 `routes.yaml` 的 `agents` 里写 `codex: {adapter: codex, model: gpt-6-luna}`，调用时会带上对应的模型参数。不写就用 CLI 自己的默认模型。账号用不了默认模型时用它。
+- **只让个别工人走 mock**：在 `.env` 里写 `AGENT_HUB_MOCK_AGENTS=claude,gemini`。适合有的工具已登录、有的还没登录的时候，登录好的照常真实调用。
+
 子进程不加任何跳过权限确认的参数，工人只产出文本，不直接改动文件。各 CLI 的输出格式会随版本变化，如果解析失败，账本会记 `error` 并附上原因，改对应的 `adapters/*.py` 里的 `parse()` 即可。
 
 </details>
@@ -283,7 +288,7 @@ agent-hub/
 ## 当前限制
 
 - 路由只按关键词匹配，还没有让模型来判断任务类型。
-- 三个真实 CLI 的解析按已知的输出格式编写，成功输出只用样例测过。真实工具目前只验证过失败路径：claude 未登录、codex 模型不可用、gemini 未设置认证方式时，能把 CLI 自己给的原因报出来。接入时请先用 `doctor` 和一个小任务确认。
+- 真实 CLI 里只有 codex 跑通过完整回答（命令行和 Slack 各一次）。claude 和 gemini 的成功输出只用样例测过，真实工具只验证过失败路径：未登录、未设置认证方式时，能把 CLI 自己给的原因报出来。接入时请先用 `doctor` 和一个小任务确认。
 - 同一时间只适合单进程运行，账本没有加文件锁。
 - Slack 已在真实工作区实测过（mock 模式）：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮的通过与否决；三个机器人同时各答一遍只用假平台测过。飞书的聊天接入按 SDK 接口编写，还没有连真实环境跑过。
 - `serve` 需要电脑开着；电脑休眠时机器人离线，消息不会排队补发。

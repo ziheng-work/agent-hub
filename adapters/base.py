@@ -18,6 +18,7 @@ class Adapter:
     name = "base"      # 适配器名
     binary = ""        # 可执行文件名
     is_mock = False
+    model: str | None = None   # routes.yaml 里给这个工人指定的模型；None 用 CLI 自己的默认
 
     def available(self) -> bool:
         return shutil.which(self.binary) is not None

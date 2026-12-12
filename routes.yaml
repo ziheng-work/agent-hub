@@ -4,8 +4,9 @@ defaults:
   timeout_sec: 300
 
 agents:
+  # 可选 model：给这个工人指定模型，不写就用 CLI 自己的默认
   claude: {adapter: claude}
-  codex:  {adapter: codex}
+  codex:  {adapter: codex, model: gpt-6-luna}
   gemini: {adapter: gemini}
 
 routes:

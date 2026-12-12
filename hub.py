@@ -46,6 +46,8 @@ class Hub:
         self.cfg = yaml.safe_load((self.root / "routes.yaml").read_text(encoding="utf-8"))
         self.defaults = self.cfg.get("defaults") or {}
         self.mock = mock or self.defaults.get("mock", "auto")
+        # 只让个别工人走 mock（比如还没登录的），其余照常：AGENT_HUB_MOCK_AGENTS=claude,gemini
+        self.mock_agents = {a.strip() for a in os.environ.get("AGENT_HUB_MOCK_AGENTS", "").split(",") if a.strip()}
         self.ledger = Ledger(self.state / "ledger.jsonl")
         self.ask = ask      # 交互式确认函数；None 表示当前没有人可问
         self.out = out
@@ -173,7 +175,9 @@ class Hub:
                 if hops >= max_hops:
                     return finish("hop_limit", f"跳数达到上限 {max_hops}")
                 try:
-                    adapter = get_adapter(self.cfg["agents"][agent]["adapter"], self.mock)
+                    adapter = get_adapter(self.cfg["agents"][agent]["adapter"],
+                                          "always" if agent in self.mock_agents else self.mock,
+                                          self.cfg["agents"][agent].get("model"))
                     res = adapter.run(self._prompt(step["role"], rnd, task, step, draft, feedback),
                                       cwd=str(self.root), timeout=timeout)
                 except AdapterError as e:
