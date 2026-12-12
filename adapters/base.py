@@ -29,6 +29,16 @@ class Adapter:
         """把 CLI 的标准输出解析成 {text, usage, raw}。"""
         raise NotImplementedError
 
+    def explain(self, stdout: str) -> str:
+        """非零退出时，从标准输出里找出 CLI 自己给的失败原因（没登录、模型不可用等）。"""
+        try:
+            self.parse(stdout)
+        except AdapterError as e:
+            return str(e)
+        except Exception:
+            pass
+        return ""
+
     def run(self, prompt: str, cwd: str | None = None, timeout: int = 300) -> dict[str, Any]:
         cmd = self.build_cmd(prompt)
         try:
@@ -40,7 +50,8 @@ class Adapter:
         except subprocess.TimeoutExpired as e:
             raise AdapterError(f"{self.binary} 超时（{timeout}s）") from e
         if p.returncode != 0:
-            raise AdapterError(f"{self.binary} 退出码 {p.returncode}: {p.stderr.strip()[-500:]}")
+            why = self.explain(p.stdout) or p.stderr.strip()[-500:]
+            raise AdapterError(f"{self.binary} 退出码 {p.returncode}: {why}")
         try:
             return self.parse(p.stdout)
         except AdapterError:

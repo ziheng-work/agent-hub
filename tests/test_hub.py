@@ -123,6 +123,15 @@ class AdapterTest(unittest.TestCase):
         self.check(res)
         self.assertEqual((res["text"], res["usage"]["output_tokens"]), ("hi", 6))
 
+    def test_failure_reason_from_stdout(self):
+        # 两段样例取自真实 CLI 的失败输出：没登录、模型不可用
+        self.assertIn("Not logged in", ClaudeAdapter().explain(
+            '{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}'))
+        self.assertIn("not supported", CodexAdapter().explain(
+            '{"type":"turn.started"}\n'
+            '{"type":"turn.failed","error":{"message":"The model is not supported"}}\n'))
+        self.assertEqual(ClaudeAdapter().explain("not json"), "")
+
     def test_mock_fallback(self):
         self.assertTrue(adapters.get_adapter("claude", "always").is_mock)
         self.check(adapters.get_adapter("codex", "always").run("# ROLE: writer\n## 任务\nx"))

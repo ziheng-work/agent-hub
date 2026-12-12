@@ -14,7 +14,7 @@ class CodexAdapter(Adapter):
         return ["codex", "exec", "--json", prompt]
 
     def parse(self, stdout: str) -> dict:
-        events, texts, u = [], [], {}
+        events, texts, u, errors = [], [], {}, []
         for line in stdout.splitlines():
             line = line.strip()
             if not line.startswith("{"):
@@ -28,6 +28,8 @@ class CodexAdapter(Adapter):
             item = ev.get("item") or {}
             if ev.get("type") == "item.completed" and item.get("type") == "agent_message":
                 texts.append(item.get("text") or "")
+            if ev.get("type") == "turn.failed":
+                errors.append(str((ev.get("error") or {}).get("message") or "未知原因"))
             if ev.get("type") == "turn.completed":
                 u = ev.get("usage") or u
             # 旧格式：{"msg":{"type":"agent_message","message":...}}
@@ -38,6 +40,8 @@ class CodexAdapter(Adapter):
                 u = (msg.get("info") or {}).get("total_token_usage") or u
         if not events:
             raise AdapterError("codex 没有输出任何 JSON 事件")
+        if errors and not texts:
+            raise AdapterError(f"codex 返回错误: {errors[-1][:300]}")
         return {
             "text": texts[-1] if texts else "",   # 最后一条 agent 消息是最终回答
             "usage": usage(u.get("input_tokens"), u.get("output_tokens")),
