@@ -43,6 +43,10 @@ class Platform:
              buttons: str | None = None) -> None:
         raise NotImplementedError
 
+    def user_ref(self, user: str) -> str:
+        """在消息里怎么称呼一个用户；平台支持 @ 时覆盖。"""
+        return user
+
 
 def parse_agents(text: str, names: list[str], mentioned: list[str] = ()) -> tuple[list[str], str]:
     """返回 (按顺序去重的工人列表, 去掉工人名后的任务)。
@@ -196,5 +200,5 @@ class Bridge:
             self.p.post(None, rec["thread"], "已处理过", f"任务 `{tid}` 当前没有在等确认。")
             return
         verb = "通过" if act == "approve" else "否决"
-        self.p.post(None, rec["thread"], f"已{verb}", f"由 {user} 操作，继续执行。")
+        self.p.post(None, rec["thread"], f"已{verb}", f"由 {self.p.user_ref(user)} 操作，" + ("继续执行。" if act == "approve" else "任务终止。"))
         self._run(rec["thread"], rec["task"], rec["route"])

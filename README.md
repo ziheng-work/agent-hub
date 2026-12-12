@@ -10,7 +10,7 @@
 ![依赖](https://img.shields.io/badge/依赖-仅%20PyYAML-informational)
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
 ![聊天](https://img.shields.io/badge/聊天派活-飞书%20%7C%20Slack-blueviolet)
-![测试](https://img.shields.io/badge/测试-29%20项通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-30%20项通过-brightgreen)
 
 </div>
 
@@ -285,6 +285,6 @@ agent-hub/
 - 路由只按关键词匹配，还没有让模型来判断任务类型。
 - 三个真实 CLI 的解析按已知的输出格式编写，只用样例输出测过，还没有接真实工具跑过；接入时请先用 `doctor` 和一个小任务确认。
 - 同一时间只适合单进程运行，账本没有加文件锁。
-- Slack 已在真实工作区实测过（mock 模式）：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮放行；「否决」按钮只用假平台测过。飞书的聊天接入按 SDK 接口编写，还没有连真实环境跑过。
+- Slack 已在真实工作区实测过（mock 模式）：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮的通过与否决；三个机器人同时各答一遍只用假平台测过。飞书的聊天接入按 SDK 接口编写，还没有连真实环境跑过。
 - `serve` 需要电脑开着；电脑休眠时机器人离线，消息不会排队补发。
 - 飞书只支持一个机器人（见上文），Slack 只响应频道里的 @，不响应私信。

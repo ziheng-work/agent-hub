@@ -17,8 +17,17 @@ from .core import Bridge, Platform
 MENTION = re.compile(r"<@([A-Z0-9]+)>")
 
 
+USER_REF = re.compile(r"&lt;@([UW][A-Z0-9]+)&gt;")
+
+
 def escape(s: str) -> str:
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return USER_REF.sub(r"<@\1>", s)      # 保留 @用户，其余尖括号一律转义
+
+
+def strip_buttons(blks: list[dict]) -> list[dict]:
+    """点过按钮后把按钮那一行去掉，免得再点。"""
+    return [b for b in blks if b.get("type") != "actions"]
 
 
 def parse_mention(event: dict, bot_agents: dict[str, str]) -> dict | None:
@@ -74,6 +83,18 @@ class SlackPlatform(Platform):
         web.chat_postMessage(channel=thread["channel"], thread_ts=thread["ts"],
                              text=f"{title}：{text}"[:3000], blocks=blocks(title, text, buttons))
 
+    def user_ref(self, user: str) -> str:
+        return f"<@{user}>"
+
+    @staticmethod
+    def _remove_buttons(web, payload: dict) -> None:
+        box, msg = payload.get("container", {}), payload.get("message", {})
+        try:
+            web.chat_update(channel=box["channel_id"], ts=box["message_ts"],
+                            text=msg.get("text", ""), blocks=strip_buttons(msg.get("blocks", [])))
+        except Exception as e:      # 去不掉按钮不影响任务本身
+            print(f"[slack] 去掉按钮失败：{type(e).__name__}")
+
     def serve(self, bridge: Bridge) -> None:
         from slack_sdk.socket_mode.response import SocketModeResponse
 
@@ -86,8 +107,11 @@ class SlackPlatform(Platform):
             elif req.type == "interactive" and req.payload.get("type") == "block_actions":
                 for act in req.payload.get("actions", []):
                     if act.get("action_id", "").startswith("agenthub_"):
-                        bridge.on_action(req.payload["user"]["id"], act["value"],
+                        user = req.payload["user"]["id"]
+                        bridge.on_action(user, act["value"],
                                          act["action_id"].removeprefix("agenthub_"))
+                        if user in bridge.allowed:
+                            self._remove_buttons(client.web_client, req.payload)
 
         for a, sock in self.sockets.items():
             sock.socket_mode_request_listeners.append(handle)

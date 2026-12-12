@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from chat.core import Bridge, Platform, parse_agents  # noqa: E402
 from chat.feishu_bot import card, clean_text  # noqa: E402
-from chat.slack_bot import blocks, parse_mention  # noqa: E402
+from chat.slack_bot import blocks, parse_mention, strip_buttons  # noqa: E402
 
 NAMES = ["claude", "codex", "gemini"]
 ME = "U_ME"
@@ -120,6 +120,12 @@ class PlatformParsingTest(unittest.TestCase):
         self.assertIn("a&lt;b&gt;&amp;", b[0]["text"]["text"])
         self.assertEqual([e["action_id"] for e in b[1]["elements"]],
                          ["agenthub_approve", "agenthub_reject"])
+
+    def test_slack_user_ref_and_strip_buttons(self):
+        b = blocks("已通过", "由 <@U0ABC> 操作 <script>", "t1")
+        self.assertIn("<@U0ABC>", b[0]["text"]["text"])
+        self.assertIn("&lt;script&gt;", b[0]["text"]["text"])
+        self.assertEqual([x["type"] for x in strip_buttons(b)], ["section"])
 
     def test_feishu_text_and_card(self):
         mentions = [SimpleNamespace(key="@_user_1")]
