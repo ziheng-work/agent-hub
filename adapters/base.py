@@ -30,7 +30,9 @@ class Adapter:
         raise NotImplementedError
 
     def explain(self, stdout: str) -> str:
-        """非零退出时，从标准输出里找出 CLI 自己给的失败原因（没登录、模型不可用等）。"""
+        """非零退出时，从标准输出或标准错误里找出 CLI 自己给的失败原因（没登录、模型不可用等）。"""
+        if not stdout.strip():
+            return ""
         try:
             self.parse(stdout)
         except AdapterError as e:
@@ -50,7 +52,7 @@ class Adapter:
         except subprocess.TimeoutExpired as e:
             raise AdapterError(f"{self.binary} 超时（{timeout}s）") from e
         if p.returncode != 0:
-            why = self.explain(p.stdout) or p.stderr.strip()[-500:]
+            why = self.explain(p.stdout) or self.explain(p.stderr) or p.stderr.strip()[-500:]
             raise AdapterError(f"{self.binary} 退出码 {p.returncode}: {why}")
         try:
             return self.parse(p.stdout)

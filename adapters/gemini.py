@@ -20,7 +20,9 @@ class GeminiAdapter(Adapter):
             raise AdapterError("gemini 输出里没有 JSON")
         raw = json.loads(stdout[start:])
         if raw.get("error"):
-            raise AdapterError(f"gemini 返回错误: {str(raw['error'])[:300]}")
+            err = raw["error"]
+            msg = err.get("message") if isinstance(err, dict) else err
+            raise AdapterError(f"gemini 返回错误: {str(msg)[:300]}")
         inp = out = 0
         for m in ((raw.get("stats") or {}).get("models") or {}).values():
             t = m.get("tokens") or {}
