@@ -265,7 +265,7 @@ chains:
 | codex | `codex exec --json <prompt>` | JSONL 事件流，取最后一条 `agent_message` |
 | gemini | `gemini -p <prompt> --output-format json --skip-trust` | 取 `response`，token 从 `stats.models` 汇总 |
 
-Gemini CLI 目前不接受个人 Google 账号登录（会提示改用 Antigravity），实测可用的做法是在 aistudio.google.com 生成 API key，填到 `.env` 的 `GEMINI_API_KEY`，并在 `~/.gemini/settings.json` 里把 `security.auth.selectedType` 设为 `gemini-api-key`。
+Gemini CLI 目前不接受个人 Google 账号登录（会提示改用 Antigravity），实测可用的做法是在 aistudio.google.com 生成 API key，填到 `.env` 的 `GEMINI_API_KEY`，并在 `~/.gemini/settings.json` 里把 `security.auth.selectedType` 设为 `gemini-api-key`。免费 key 用不了 pro 模型，flash 每天的额度也很少（一次 Gemini 调用会带上约 1 万到 5 万 token 的上下文），所以 `routes.yaml` 里给 gemini 指定了 `gemini-3.5-flash-lite`；额度用完时会报「exhausted your daily quota」，第二天恢复，或在 AI Studio 给项目开通付费。
 
 两个可选设置：
 
@@ -310,9 +310,10 @@ agent-hub/
 ## 当前限制
 
 - 路由只按关键词匹配，还没有让模型来判断任务类型。
-- 三家真实 CLI 都在 Slack 里跑通过完整回答：Codex 写、Claude 审，Gemini 写、Claude 审，各一次，都是打回一轮后通过。各 CLI 的登录方式和输出格式会变，接入时请先用 `doctor` 和一个小任务确认。
+- 三家真实 CLI 都在 Slack 里跑通过完整回答：Codex 写 Claude 审、Gemini 写 Claude 审（都是打回一轮后通过）、Claude 写 Gemini 审加确认按钮、三个各答一遍。各 CLI 的登录方式和输出格式会变，接入时请先用 `doctor` 和一个小任务确认。
+- Gemini 用免费 API key 时额度很少，一天跑不了几个任务。
 - 工人写入共享记忆不经人确认。上面那几道限制挡不住一条内容本身有误导性的记忆，所以请留意讨论串里的「🧠 已记住」，不对就删。
 - 同一时间只适合单进程运行，账本没有加文件锁。
-- Slack 已在真实工作区实测过：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮的通过与否决（这两项是 mock 模式下测的），以及共享记忆的写入（人写、Codex 自己写）和删除（按钮、口令）；三个机器人同时各答一遍只用假平台测过。飞书的聊天接入按 SDK 接口编写，还没有连真实环境跑过。
+- Slack 已在真实工作区实测过：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮的通过（真实回答）与否决（mock 模式）、三个机器人各答一遍，以及共享记忆的写入（人写、Codex 自己写）和删除（按钮、口令）。三个机器人是排队依次回答的，不是同时。飞书的聊天接入按 SDK 接口编写，还没有连真实环境跑过。
 - `serve` 需要电脑开着；电脑休眠时机器人离线，消息不会排队补发。
 - 飞书只支持一个机器人（见上文），Slack 只响应频道里的 @，不响应私信。

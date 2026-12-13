@@ -19,11 +19,16 @@ class GeminiAdapter(Adapter):
         return cmd + ["-m", self.model] if self.model else cmd
 
     def parse(self, stdout: str) -> dict:
-        # 有些版本会在 JSON 前打印日志，从第一个 { 开始解析
-        start = stdout.find("{")
-        if start < 0:
+        # 前面可能有日志（日志里也可能带花括号），依次从每个以 { 开头的行试着解析
+        raw = None
+        for start in [i for i in range(len(stdout)) if stdout[i] == "{" and (i == 0 or stdout[i - 1] == "\n")]:
+            try:
+                raw = json.loads(stdout[start:])
+                break
+            except json.JSONDecodeError:
+                continue
+        if raw is None:
             raise NoOutput("gemini 输出里没有 JSON")
-        raw = json.loads(stdout[start:])
         if raw.get("error"):
             err = raw["error"]
             msg = err.get("message") if isinstance(err, dict) else err

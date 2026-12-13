@@ -169,6 +169,8 @@ class AdapterTest(unittest.TestCase):
         self.assertIn("Auth method", GeminiAdapter().explain(
             '{"session_id":"s","error":{"type":"Error","message":"Please set an Auth method","code":41}}'))
         self.assertEqual(GeminiAdapter().explain("  "), "")
+        self.assertIn("exceeded your current quota", GeminiAdapter().explain(
+            'Error {\n  status: 429\n}\n{"error":{"message":"You exceeded your current quota","code":429}}\n'))
         # 标准输出里没有 JSON 时不算原因，好让标准错误里的真实原因（如目录未信任）显示出来
         self.assertEqual(GeminiAdapter().explain("Gemini CLI is not running in a trusted directory."), "")
         self.assertIn("--skip-trust", GeminiAdapter().build_cmd("p"))

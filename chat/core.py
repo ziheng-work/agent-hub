@@ -204,7 +204,7 @@ class Bridge:
         rec = self.threads.last(tid, "_thread")
         return rec["thread"] if rec else None
 
-    def _run(self, thread: dict, task: str, route: dict) -> None:
+    def _run(self, thread: dict, task: str, route: dict, resumed: bool = False) -> None:
         tid = task_id(route["name"], task)
         self.threads.append(task_id=tid, step="_thread", platform=self.p.name,
                             thread=thread, task=task, route=route)
@@ -224,7 +224,7 @@ class Bridge:
         res = self.hub().run(task, route=route, on_step=on_step)
         status = res["status"]
         lines = [f"任务 `{tid}` · 路由 `{route['name']}`"]
-        if not posted:
+        if not posted and not resumed:     # 点完「通过」后接着跑，不需要这句
             lines.append("账本里已有这些步骤的结果，没有重新调用工人。")
         if status == "completed":
             lines.append(f"最终稿在 `runs/{tid}/final.md`")
@@ -245,4 +245,4 @@ class Bridge:
             return
         verb = "通过" if act == "approve" else "否决"
         self.p.post(None, rec["thread"], f"已{verb}", f"由 {self.p.user_ref(user)} 操作，" + ("继续执行。" if act == "approve" else "任务终止。"))
-        self._run(rec["thread"], rec["task"], rec["route"])
+        self._run(rec["thread"], rec["task"], rec["route"], resumed=True)

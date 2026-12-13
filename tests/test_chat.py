@@ -92,6 +92,7 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(self.b.on_action("U_STRANGER", tid, "approve"), "你没有权限确认这个任务")
         self.assertEqual(self.b.on_action(ME, tid, "approve"), "已收到，处理中")
         self.assertIn("完成", self.p.posts[-1]["title"])
+        self.assertNotIn("没有重新调用工人", self.p.posts[-1]["text"])
         # 写和审没有重跑
         self.assertEqual(sum(1 for p in self.p.posts if p["agent"]), 2)
 
