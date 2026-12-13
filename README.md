@@ -10,7 +10,7 @@
 ![依赖](https://img.shields.io/badge/依赖-仅%20PyYAML-informational)
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
 ![聊天](https://img.shields.io/badge/聊天派活-飞书%20%7C%20Slack-blueviolet)
-![测试](https://img.shields.io/badge/测试-41%20项通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-42%20项通过-brightgreen)
 
 </div>
 
@@ -194,6 +194,8 @@ python hub.py serve slack
 7. 把机器人拉进群，或直接和它单聊。
 
 第一次 @ 它时会收到你的 open_id（`ou_` 开头），填进 `.env` 的 `FEISHU_ALLOWED_USERS`，重启 `serve`。
+
+<p align="center"><img src="docs/feishu-demo.png" width="520" alt="飞书单聊里 Codex 写、Claude 审，两轮后通过"><br><sub>飞书单聊实测：Codex 写稿，Claude 第 1 轮提出修改，第 2 轮通过（真实回答）</sub></p>
 
 </details>
 

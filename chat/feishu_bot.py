@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from .core import Bridge, Platform
 
@@ -26,9 +27,19 @@ def clean_text(content: str, mentions: list) -> str:
     return text
 
 
+FENCE = re.compile(r"(```.*?```)", re.S)
+INLINE = re.compile(r"`([^`\n]+)`")
+
+
+def fix_inline_code(text: str) -> str:
+    """飞书卡片不认行内代码，反引号会原样显示；代码块之外的改成加粗。"""
+    parts = FENCE.split(text)
+    return "".join(p if i % 2 else INLINE.sub(r"**\1**", p) for i, p in enumerate(parts))
+
+
 def card(agent: str | None, title: str, text: str, buttons: str | None,
          forget: str | None = None) -> dict:
-    els = [{"tag": "markdown", "content": text[:3800]}]
+    els = [{"tag": "markdown", "content": fix_inline_code(text[:3800])}]
     if buttons:
         els.append({"tag": "action", "actions": [
             {"tag": "button", "type": "primary", "text": {"tag": "plain_text", "content": "通过"},
