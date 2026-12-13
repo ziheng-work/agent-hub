@@ -109,8 +109,8 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
 | `@Claude @Codex @Gemini 起来干活了` | 三个工人各自回答一遍 |
 
 <p align="center">
-  <img src="docs/slack-demo.png" width="420" alt="Slack 里 @Codex @Claude 后，Codex 写稿、Claude 评审并打回，各用各的机器人身份在讨论串里回复">
-  <br><sub>真实 Slack 工作区里的一次实测（mock 模式，回答是占位内容）</sub>
+  <img src="docs/slack-demo.png" width="420" alt="Slack 里 @Codex @Claude 用 Python 写一个判断回文字符串的函数：Codex 写第 1 稿，Claude 评审打回并列出意见，Codex 改出第 2 稿，Claude 回复 APPROVED，最后显示完成">
+  <br><sub>真实 Slack 工作区里的一次实测，回答来自真实的 Codex 和 Claude：打回一轮后通过</sub>
 </p>
 
 ### 共享记忆
@@ -122,6 +122,11 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
 | 工人 | 在回答最后写一行 `MEMORY: 一句话`，总控直接写入，不需要人确认 | 讨论串里会出现一条「🧠 已记住」，点上面的 **删除这条记忆** |
 | 人，在聊天里 | `@Claude 记住：发布日是周五` | `@Claude 忘记 编号`；`@Claude 记忆` 列出全部和编号 |
 | 人，在命令行 | `python hub.py remember "…"` | `python hub.py forget 编号`；`python hub.py memory` 列出 |
+
+<p align="center">
+  <img src="docs/slack-memory.png" width="420" alt="Slack 讨论串里：Codex 回答后出现一条「已记住」，下面注明这条记忆已被删除，最后显示完成">
+  <br><sub>Codex 在回答里自己记下一条约定；点「删除这条记忆」后，消息下方会注明已删除</sub>
+</p>
 
 工人写入没有人把关，所以加了几道限制：一步最多 3 条、单条最多 200 字、总共最多 100 条、重复的不记、长得像密钥的不记。每条都带来源（哪个工人、哪个任务、哪天），如果那次调用读过 `inbox/` 里的外部内容，来源里会标「读过 inbox」，方便你判断要不要删。来源只留在文件里，不进提示词。
 
