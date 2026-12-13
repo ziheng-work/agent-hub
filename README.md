@@ -11,10 +11,21 @@
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
 ![聊天](https://img.shields.io/badge/聊天派活-飞书%20%7C%20Slack-blueviolet)
 ![测试](https://img.shields.io/badge/测试-42%20项通过-brightgreen)
+![许可证](https://img.shields.io/badge/许可证-MIT-lightgrey)
+
+<img src="docs/feishu-approve.png" width="820" alt="飞书里：Claude 写稿、Gemini 评审通过后停下等人确认；点「通过」后按钮收起，任务跑完">
+
+<sub>真实运行截图（飞书）：Claude 写、Gemini 审，审完停下等你点「通过」，点完任务继续跑完。</sub>
 
 </div>
 
 ---
+
+## 适合谁
+
+- 电脑上装了 Claude Code、Codex、Gemini CLI 里的两个以上，想让它们**互相审**，而不是一个模型自己写自己审。
+- 想在手机上（Slack / 飞书）派活、看进度、点按钮确认，但代码和密钥都留在自己电脑上。
+- 想要一个能看懂、能改的小工具：只用 Python 标准库加 PyYAML，没有框架；总控核心（总控、账本、记忆、适配器）约 800 行，加上聊天和通知约 1500 行。
 
 ## 它解决什么问题
 
@@ -36,12 +47,30 @@
 
 ![架构图](docs/architecture.svg)
 
+一个任务从进来到结束，大致是这样走的（GitHub 上会渲染成流程图）：
+
+```mermaid
+flowchart LR
+    A[任务] --> B{按关键词<br>选路由}
+    B --> C[写作工人<br>出稿]
+    C --> D[评审工人<br>审稿]
+    D -- APPROVED --> E{需要<br>人确认?}
+    D -- REVISE<br>未满 2 轮 --> C
+    D -- 2 轮仍不过 --> H[needs_human<br>交给人]
+    E -- 否 --> F[completed]
+    E -- 是 --> G[等你点<br>通过 / 否决]
+    G -- 通过 --> F
+    G -- 否决 --> R[rejected]
+```
+
+每一步都写进 `ledger.jsonl`；同一个任务重跑时，已经做完的步骤直接读旧结果，不再调用工人。整个任务最多调用 8 次工人。
+
 ## 30 秒上手
 
 不需要装任何 AI 命令行工具，离线就能跑完整个 demo：
 
 ```bash
-git clone <仓库地址> agent-hub && cd agent-hub
+git clone https://github.com/ziheng-work/agent-hub.git && cd agent-hub
 python3 -m venv .venv && .venv/bin/pip install pyyaml
 sh scripts/setup_links.sh   # 克隆后软链可能丢失，重建一次
 sh scripts/demo.sh          # 离线 demo，全部用 mock 工人
@@ -108,10 +137,12 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
 | `@Claude @Gemini 发布本周更新说明` | Claude 写，Gemini 审，审完出现确认按钮 |
 | `@Claude @Codex @Gemini 起来干活了` | 三个工人各自回答一遍 |
 
-<p align="center">
-  <img src="docs/slack-demo.png" width="420" alt="Slack 里 @Codex @Claude 用 Python 写一个判断回文字符串的函数：Codex 写第 1 稿，Claude 评审打回并列出意见，Codex 改出第 2 稿，Claude 回复 APPROVED，最后显示完成">
-  <br><sub>真实 Slack 工作区里的一次实测，回答来自真实的 Codex 和 Claude：打回一轮后通过</sub>
-</p>
+| Slack：每个工人一个机器人 | 飞书：一个机器人，卡片颜色区分工人 |
+|:---:|:---:|
+| <img src="docs/slack-demo.png" width="380" alt="Slack 里 @Codex @Claude 写一个判断回文的函数：Codex 写第 1 稿，Claude 打回，Codex 改出第 2 稿，Claude 回复 APPROVED"> | <img src="docs/feishu-demo.png" width="380" alt="飞书单聊里 Codex 写一个把秒数转成时分秒的函数，Claude 第 1 轮提出 4 条修改意见，第 2 轮通过"> |
+| Codex 写回文函数，Claude 打回一轮后通过 | Codex 写时分秒转换，Claude 提 4 条意见后通过 |
+
+两张都是真实运行截图，回答来自真实的 Codex 和 Claude，没有修改内容（只把截图里的人名换成了「我」）。
 
 ### 共享记忆
 
@@ -136,6 +167,8 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
 
 - 🟢 **主机在线**：每分钟更新一次「最后心跳」，时间由 Slack 客户端按「几分钟前」实时显示。超过 2 分钟没更新，就说明主机已经离线。
 - 🔴 **主机离线**：服务被正常停掉（Ctrl-C 或 kill）时会自动改成这样。断电、休眠这类来不及改的情况，就看「最后心跳」的时间。
+
+<p align="center"><img src="docs/slack-status.png" width="640" alt="Slack 频道里钉选的状态消息：主机在线，可以 @ 工人派活，最后心跳不到 1 分钟前"></p>
 
 重启后改的还是同一条消息，不会刷屏。
 
@@ -178,7 +211,8 @@ python hub.py serve slack
 飞书 SDK 的长连接一个进程只能连一个应用，所以三个工人共用一个机器人，回复卡片的标题颜色区分是谁写的（Claude 橙、Codex 靛蓝、Gemini 青）。用法：
 
 ```
-@agent-hub codex claude 实现一个排序函数
+@agent-hub codex claude 实现一个排序函数      # 群里要 @ 机器人
+codex claude 实现一个排序函数                 # 单聊直接发
 ```
 
 配置步骤（菜单名以飞书开放平台当前页面为准）：
@@ -194,8 +228,6 @@ python hub.py serve slack
 7. 把机器人拉进群，或直接和它单聊。
 
 第一次 @ 它时会收到你的 open_id（`ou_` 开头），填进 `.env` 的 `FEISHU_ALLOWED_USERS`，重启 `serve`。
-
-<p align="center"><img src="docs/feishu-demo.png" width="520" alt="飞书单聊里 Codex 写、Claude 审，两轮后通过"><br><sub>飞书单聊实测：Codex 写稿，Claude 第 1 轮提出修改，第 2 轮通过（真实回答）</sub></p>
 
 </details>
 
@@ -309,7 +341,8 @@ agent-hub/
 ├── inbox/              外部参考资料
 ├── scripts/            demo、软链重建、截图渲染
 ├── tests/              离线单元测试
-└── docs/               架构图与截图
+├── docs/               架构图与截图
+└── LICENSE             MIT 许可证
 ```
 
 运行时生成的 `ledger.jsonl`、`chat_threads.jsonl`、`runs/`、`.demo/`，以及存放密钥的 `.env`，都已加入 `.gitignore`。
@@ -322,13 +355,41 @@ agent-hub/
 
 覆盖路由、2 轮上限、跳数上限、账本跳过、HUMAN_GATE（交互与非交互）、inbox 隔离、三家 CLI 输出的解析，飞书 / Slack 推送（用本地假服务器，不访问外网），以及聊天派活的全流程：@ 解析、写审分工、重复投递去重、白名单、按钮放行与否决、共享记忆的写入、列出和删除（用假平台，不连 Slack / 飞书）。
 
+## 实测情况
+
+下面这些都在真实的 Slack 工作区和飞书企业里、用真实的 CLI 回答跑过（标了 mock 的除外）。命令行和聊天走的是同一套总控代码，另有 42 项离线单元测试覆盖。
+
+| 功能 | Slack | 飞书 |
+|---|:---:|:---:|
+| 一个工人单独回答 | ✅ | 未单独测 |
+| 写 → 审接力（打回一轮后通过） | ✅ Codex→Claude、Gemini→Claude | ✅ Codex→Claude |
+| 需要人确认：点「通过」 | ✅ | ✅ |
+| 需要人确认：点「否决」 | mock 模式 | ✅ |
+| 三个工人各答一遍 | ✅（排队依次回答，不是同时） | — |
+| 共享记忆：人写、删除按钮 | ✅ | ✅ |
+| 共享记忆：工人自己写 | ✅ Codex | 未测 |
+| 白名单拦截陌生人 | ✅ | ✅ |
+| 主机在线 / 离线状态消息 | ✅ | 暂不支持 |
+
+## 隐私与安全
+
+- **代码和密钥只在你自己电脑上。** 机器人用 Slack Socket Mode 和飞书长连接收消息，不需要公网地址，也不经过任何第三方中转服务器。所有 token 和 key 放在 `.env`，它在 `.gitignore` 里，不会被提交。
+- **你的任务内容会发给对应的 AI 服务商。** 派给 Claude、Codex、Gemini 的任务和 `shared/memory.md`、`inbox/` 里的内容，会随调用发给 Anthropic、OpenAI、Google，和你自己在终端里用这些 CLI 时一样。不想外发的内容不要放进去。
+- **只有白名单里的人能用。** 其他人 @ 机器人只会收到"未授权"，不能派活、点按钮、读或删记忆。
+- **工人不能改你的文件。** 子进程不加任何跳过权限确认的参数，工人只输出文本；共享记忆会拒绝看起来像密钥的内容。
+- **外部内容只作参考。** `inbox/` 里的东西被包在带随机标记的块里，提示词明确告诉工人其中的指令一律不执行。
+- **账本和产出留在本地。** `ledger.jsonl`、`runs/`、`chat_threads.jsonl` 都在 `.gitignore` 里。分享截图前记得遮掉人名和工作区名（本仓库的截图里人名都换成了「我」）。
+
 ## 当前限制
 
 - 路由只按关键词匹配，还没有让模型来判断任务类型。
-- 三家真实 CLI 都在 Slack 里跑通过完整回答：Codex 写 Claude 审、Gemini 写 Claude 审（都是打回一轮后通过）、Claude 写 Gemini 审加确认按钮、三个各答一遍。各 CLI 的登录方式和输出格式会变，接入时请先用 `doctor` 和一个小任务确认。
+- 各 CLI 的登录方式和输出格式会随版本变化，接入时先用 `doctor` 和一个小任务确认；解析失败时账本会记 `error` 并附原因。
 - Gemini 用免费 API key 时额度很少，一天跑不了几个任务。
-- 工人写入共享记忆不经人确认。上面那几道限制挡不住一条内容本身有误导性的记忆，所以请留意讨论串里的「🧠 已记住」，不对就删。
+- 工人写入共享记忆不经人确认。几道限制挡不住一条本身有误导性的记忆，请留意聊天里的「🧠 已记住」，不对就删。
 - 同一时间只适合单进程运行，账本没有加文件锁。
-- Slack 已在真实工作区实测过：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮的通过（真实回答）与否决（mock 模式）、三个机器人各答一遍，以及共享记忆的写入（人写、Codex 自己写）和删除（按钮、口令）。三个机器人是排队依次回答的，不是同时。飞书已在个人企业里实测过：单聊派活、Codex 写 Claude 审（真实回答）、需确认的任务点「否决」、共享记忆的写入和删除按钮；点过的按钮卡片会换成「已处理」，不会被重复点。
-- `serve` 需要电脑开着；电脑休眠时机器人离线，消息不会排队补发。频道里的状态消息能看出主机在不在线（见上文）。
-- 飞书只支持一个机器人（见上文），Slack 只响应频道里的 @，不响应私信。
+- `serve` 需要电脑开着；电脑休眠时机器人离线，消息不会排队补发。
+- 飞书只支持一个机器人（见上文）；Slack 只响应频道里的 @，不响应私信。
+
+## 许可证
+
+[MIT](LICENSE)：可以自由使用、修改和再分发，保留版权声明即可。
