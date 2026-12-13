@@ -9,6 +9,12 @@
   @三个及以上        → 每个工人各自回答一遍
   没 @ 工人          → 按 routes.yaml 的关键词路由
 在飞书里只有一个机器人，工人名写在任务开头即可，例如「codex claude 实现排序」。
+
+共享记忆（三个工人共用一份）：
+  记住：一句话       → 直接写入
+  记忆               → 列出全部记忆和编号
+  忘记 编号          → 删除一条
+工人在回答里自己写入的记忆会单独发一条消息，带「删除」按钮。
 """
 from __future__ import annotations
 
@@ -32,6 +38,9 @@ STATUS = {
     "rejected": "🚫 已否决",
 }
 MAX_TEXT = 3500     # 单条消息里最多放多少字，完整内容在 runs/ 里
+REMEMBER = re.compile(r"^(?:记住|remember)(?:\s*[:：]\s*|\s+)(.+)$", re.I | re.S)
+FORGET = re.compile(r"^(?:忘记|删除记忆|forget)\s*[:：]?\s*`?([0-9a-f]{6})`?$", re.I)
+LIST = re.compile(r"^(?:记忆|记忆列表|memory)$", re.I)
 
 
 class Platform:
@@ -40,7 +49,8 @@ class Platform:
     allow_env = ""      # 白名单环境变量名
 
     def post(self, agent: str | None, thread: dict, title: str, text: str,
-             buttons: str | None = None) -> None:
+             buttons: str | None = None, forget: str | None = None) -> None:
+        """buttons=任务号 时带「通过 / 否决」按钮；forget=记忆编号 时带「删除这条记忆」按钮。"""
         raise NotImplementedError
 
     def user_ref(self, user: str) -> str:
@@ -87,8 +97,10 @@ def plan(hub: Hub, task: str, agents: list[str]) -> list[dict]:
 class Bridge:
     def __init__(self, platform: Platform, root: Path = ROOT, state: Path | None = None,
                  mock: str | None = None, allowed: set[str] | None = None,
-                 sync: bool = False, out: Callable[[str], None] = print):
+                 sync: bool = False, out: Callable[[str], None] = print,
+                 memory_path: Path | None = None):
         self.p, self.root, self.state, self.mock = platform, root, state, mock
+        self.memory_path = memory_path
         self.allowed = set(allowed or ())
         self.out = out
         self.threads = Ledger(Path(state or root) / "chat_threads.jsonl")   # task_id → 讨论串
@@ -101,7 +113,7 @@ class Bridge:
     def hub(self) -> Hub:
         # 聊天里没有终端可问：ask=None，HUMAN_GATE 一律停下等按钮
         return Hub(root=self.root, state=self.state, mock=self.mock, ask=None,
-                   out=lambda s: self.out(f"[{self.p.name}] {s}"))
+                   out=lambda s: self.out(f"[{self.p.name}] {s}"), memory_path=self.memory_path)
 
     # ---------- 平台回调 ----------
     def on_message(self, msg_id: str, user: str, text: str, mentioned: list[str],
@@ -119,7 +131,10 @@ class Bridge:
         if not task:
             self.p.post(None, thread, "用法",
                         "@ 一个工人：它单独回答\n@ 两个工人：前一个写、后一个审\n"
-                        "@ 三个工人：各自回答\n后面直接写任务内容。")
+                        "@ 三个工人：各自回答\n后面直接写任务内容。\n"
+                        "共享记忆：`记住：一句话`、`记忆`、`忘记 编号`。")
+            return
+        if self._memory_cmd(hub, task, thread):
             return
         who = "、".join(agents) if agents else "按关键词路由"
         self.p.post(None, thread, "收到", f"{who}：{task[:200]}")
@@ -129,10 +144,36 @@ class Bridge:
         """按钮点击。返回给点按钮的人看的提示。"""
         if user not in self.allowed:
             return "你没有权限确认这个任务"
+        if act == "forget":     # 这里的 tid 是记忆编号；删除很快，直接做
+            hit = self.hub().memory.forget(tid)
+            return f"已删除记忆：{hit['text']}" if hit else "这条记忆已经不在了"
         if act not in ("approve", "reject"):
             return "未知操作"
         self._submit(("decide", tid, act, user))
         return "已收到，处理中"
+
+    def _memory_cmd(self, hub: Hub, task: str, thread: dict) -> bool:
+        """「记住 / 记忆 / 忘记」三个口令。处理了返回 True。"""
+        m = REMEMBER.match(task)
+        if m:
+            item, why = hub.memory.add(m.group(1), f"人 · {self.p.name}")
+            if item:
+                self.p.post(None, thread, "🧠 已记住", f"`{item['id']}` {item['text']}",
+                            forget=item["id"])
+            else:
+                self.p.post(None, thread, "没记", why)
+            return True
+        if LIST.match(task):
+            self.p.post(None, thread, "🧠 共享记忆",
+                        hub.memory.listing() + "\n\n删除：`忘记 编号`")
+            return True
+        m = FORGET.match(task)
+        if m:
+            hit = hub.memory.forget(m.group(1))
+            self.p.post(None, thread, "🗑️ 已删除记忆" if hit else "没找到",
+                        hit["text"] if hit else f"没有编号为 `{m.group(1)}` 的记忆，发「记忆」看编号。")
+            return True
+        return False
 
     # ---------- 后台执行 ----------
     def _submit(self, job: tuple) -> None:
@@ -175,6 +216,9 @@ class Bridge:
             text = ev["text"] if len(ev["text"]) <= MAX_TEXT else \
                 ev["text"][:MAX_TEXT] + f"\n…（已截断，完整内容在 runs/{tid}/）"
             self.p.post(ev["agent"], thread, title, text)
+            for item in ev.get("memories", []):     # 工人自己写入的记忆：告诉人，并给删除入口
+                self.p.post(ev["agent"], thread, "🧠 已记住", f"`{item['id']}` {item['text']}",
+                            forget=item["id"])
             posted.append(ev)
 
         res = self.hub().run(task, route=route, on_step=on_step)

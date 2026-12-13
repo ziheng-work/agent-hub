@@ -10,6 +10,10 @@ class AdapterError(RuntimeError):
     """CLI 不存在、超时、非零退出或输出无法解析。"""
 
 
+class NoOutput(AdapterError):
+    """输出里根本没有可解析的内容：这时真正的原因多半在标准错误里。"""
+
+
 def usage(input_tokens: Any = 0, output_tokens: Any = 0) -> dict[str, int]:
     return {"input_tokens": int(input_tokens or 0), "output_tokens": int(output_tokens or 0)}
 
@@ -36,6 +40,8 @@ class Adapter:
             return ""
         try:
             self.parse(stdout)
+        except NoOutput:
+            return ""
         except AdapterError as e:
             return str(e)
         except Exception:

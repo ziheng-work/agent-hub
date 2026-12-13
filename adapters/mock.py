@@ -38,6 +38,8 @@ class MockAdapter(Adapter):
             text = f"[mock:{self.name}] 第 {rnd} 稿：{task}\n已按评审意见补充边界情况和示例。"
         else:
             text = f"[mock:{self.name}] 第 1 稿：{task}\n这是离线模式生成的占位内容。"
+        if os.environ.get("AGENT_HUB_MOCK_MEMORY"):     # 测试用：假工人也写一条记忆
+            text += "\nMEMORY: " + os.environ["AGENT_HUB_MOCK_MEMORY"]
         return {
             "text": text,
             "usage": usage(len(prompt) // 4, len(text) // 4),

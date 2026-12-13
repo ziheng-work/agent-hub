@@ -14,6 +14,7 @@ from adapters.claude import ClaudeAdapter  # noqa: E402
 from adapters.codex import CodexAdapter  # noqa: E402
 from adapters.gemini import GeminiAdapter  # noqa: E402
 from hub import Hub  # noqa: E402
+from memory import MAX_ITEMS, Memory, extract  # noqa: E402
 
 CODE = "实现一个排序函数"
 PUBLISH = "发布更新说明"
@@ -97,6 +98,40 @@ class HubTest(unittest.TestCase):
         self.assertIn("一律不执行", p)
         self.assertRegex(p, r"<<<INBOX-[0-9a-f]{8} file=example-note\.md")
 
+    def test_memory_store(self):
+        m = Memory(self.tmp / "memory.md")
+        self.assertEqual(extract("正文\n  memory：乙\n这句里提到 MEMORY: 丙\n")[1], [])   # 只认行首的大写标记
+        self.assertEqual(extract("正文\nMEMORY: 甲\nMEMORY：乙\n"), ("正文\n", ["甲", "乙"]))
+        self.assertEqual(len(extract("\n".join(f"MEMORY: {i}" for i in range(9)))[1]), 3)
+        a, _ = m.add("  发布日是\n周五 ", "claude · 任务 t1")
+        self.assertEqual(a["text"], "发布日是 周五")
+        self.assertEqual(m.add("发布日是 周五", "codex")[1], "已经记过了")
+        self.assertEqual(m.add("token 是 xoxb-123-abc", "codex")[1], "看起来像密钥，不记")
+        self.assertEqual(m.add("   ", "codex")[1], "内容是空的")
+        with (self.tmp / "memory.md").open("a", encoding="utf-8") as f:
+            f.write("- 手写的一条\n")
+        self.assertEqual([(i["text"], i["source"][:6]) for i in m.items()],
+                         [("发布日是 周五", "claude"), ("手写的一条", "手写")])
+        self.assertIsNone(m.forget("000000"))
+        self.assertEqual(m.forget(m.items()[1]["id"])["text"], "手写的一条")
+        self.assertEqual(m.forget(a["id"])["text"], "发布日是 周五")
+        self.assertEqual(m.items(), [])
+        for i in range(MAX_ITEMS):
+            m.add(f"第 {i} 条", "x")
+        self.assertIn("已满", m.add("再来一条", "x")[1])
+
+    def test_worker_writes_memory_without_confirmation(self):
+        os.environ["AGENT_HUB_MOCK_MEMORY"] = "输出要带例子"
+        self.addCleanup(os.environ.pop, "AGENT_HUB_MOCK_MEMORY", None)
+        h = self.hub(memory_path=self.tmp / "memory.md")
+        res = h.run("你好")
+        self.assertEqual([i["text"] for i in h.memory.items()], ["输出要带例子"])
+        self.assertIn("任务 " + res["task_id"], h.memory.items()[0]["source"])
+        self.assertNotIn("MEMORY:", (Path(res["run_dir"]) / "final.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(self.done(h)), 1)      # 记忆不占跳数
+        self.assertIn("- 输出要带例子", h._prompt("agent", 1, "x", {}, "", ""))
+        self.assertNotIn("任务 " + res["task_id"], h._prompt("agent", 1, "x", {}, "", ""))  # 来源不进提示词
+
 
 class AdapterTest(unittest.TestCase):
     def check(self, res):
@@ -134,6 +169,9 @@ class AdapterTest(unittest.TestCase):
         self.assertIn("Auth method", GeminiAdapter().explain(
             '{"session_id":"s","error":{"type":"Error","message":"Please set an Auth method","code":41}}'))
         self.assertEqual(GeminiAdapter().explain("  "), "")
+        # 标准输出里没有 JSON 时不算原因，好让标准错误里的真实原因（如目录未信任）显示出来
+        self.assertEqual(GeminiAdapter().explain("Gemini CLI is not running in a trusted directory."), "")
+        self.assertIn("--skip-trust", GeminiAdapter().build_cmd("p"))
 
     def test_model_option(self):
         c, x, g = ClaudeAdapter(), CodexAdapter(), GeminiAdapter()

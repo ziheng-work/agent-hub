@@ -26,7 +26,8 @@ def clean_text(content: str, mentions: list) -> str:
     return text
 
 
-def card(agent: str | None, title: str, text: str, buttons: str | None) -> dict:
+def card(agent: str | None, title: str, text: str, buttons: str | None,
+         forget: str | None = None) -> dict:
     els = [{"tag": "markdown", "content": text[:3800]}]
     if buttons:
         els.append({"tag": "action", "actions": [
@@ -34,6 +35,12 @@ def card(agent: str | None, title: str, text: str, buttons: str | None) -> dict:
              "value": {"agenthub": "approve", "tid": buttons}},
             {"tag": "button", "type": "danger", "text": {"tag": "plain_text", "content": "否决"},
              "value": {"agenthub": "reject", "tid": buttons}},
+        ]})
+    if forget:
+        els.append({"tag": "action", "actions": [
+            {"tag": "button", "type": "default",
+             "text": {"tag": "plain_text", "content": "删除这条记忆"},
+             "value": {"agenthub": "forget", "tid": forget}},
         ]})
     return {"config": {"wide_screen_mode": True},
             "header": {"template": COLOR.get(agent, "blue"),
@@ -55,11 +62,11 @@ class FeishuPlatform(Platform):
         self.lark = lark
         self.client = lark.Client.builder().app_id(self.app_id).app_secret(self.secret).build()
 
-    def post(self, agent, thread, title, text, buttons=None) -> None:
+    def post(self, agent, thread, title, text, buttons=None, forget=None) -> None:
         from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
 
         body = (ReplyMessageRequestBody.builder()
-                .content(json.dumps(card(agent, title, text, buttons), ensure_ascii=False))
+                .content(json.dumps(card(agent, title, text, buttons, forget), ensure_ascii=False))
                 .msg_type("interactive").reply_in_thread(thread.get("in_thread", True)).build())
         resp = self.client.im.v1.message.reply(
             ReplyMessageRequest.builder().message_id(thread["root"]).request_body(body).build())

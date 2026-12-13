@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .base import Adapter, AdapterError, usage
+from .base import Adapter, AdapterError, NoOutput, usage
 
 
 class CodexAdapter(Adapter):
@@ -40,7 +40,7 @@ class CodexAdapter(Adapter):
             if msg.get("type") == "token_count":
                 u = (msg.get("info") or {}).get("total_token_usage") or u
         if not events:
-            raise AdapterError("codex 没有输出任何 JSON 事件")
+            raise NoOutput("codex 没有输出任何 JSON 事件")
         if errors and not texts:
             raise AdapterError(f"codex 返回错误: {errors[-1][:300]}")
         return {

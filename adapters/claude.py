@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .base import Adapter, AdapterError, usage
+from .base import Adapter, AdapterError, NoOutput, usage
 
 
 class ClaudeAdapter(Adapter):
@@ -20,7 +20,7 @@ class ClaudeAdapter(Adapter):
         if isinstance(raw, list):
             results = [e for e in raw if isinstance(e, dict) and e.get("type") == "result"]
             if not results:
-                raise AdapterError("claude 输出里没有 result 事件")
+                raise NoOutput("claude 输出里没有 result 事件")
             obj = results[-1]
         else:
             obj = raw

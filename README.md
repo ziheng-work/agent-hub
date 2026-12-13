@@ -10,7 +10,7 @@
 ![依赖](https://img.shields.io/badge/依赖-仅%20PyYAML-informational)
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
 ![聊天](https://img.shields.io/badge/聊天派活-飞书%20%7C%20Slack-blueviolet)
-![测试](https://img.shields.io/badge/测试-33%20项通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-38%20项通过-brightgreen)
 
 </div>
 
@@ -65,6 +65,8 @@ python hub.py approve [TASK_ID]            # 放行等待中的 HUMAN_GATE
 python hub.py reject [TASK_ID]             # 否决等待中的 HUMAN_GATE
 python hub.py serve slack                  # 上线 Slack 机器人（飞书换成 feishu）
 python hub.py remember "输出用中文"          # 追加一条共享记忆
+python hub.py memory                       # 列出共享记忆和编号
+python hub.py forget 0b8954                # 按编号删除一条共享记忆
 python hub.py notify-test                  # 给飞书 / Slack 发一条测试消息
 ```
 
@@ -111,7 +113,19 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
   <br><sub>真实 Slack 工作区里的一次实测（mock 模式，回答是占位内容）</sub>
 </p>
 
-只有白名单里的用户能派活和点按钮；别人 @ 机器人时，只会收到一句"未授权"和自己的用户 ID。账本、跳数上限、2 轮上限、断点续跑都和命令行完全一样。
+### 共享记忆
+
+三个工人共用一份记忆（`shared/memory.md`），每次调用任何工人都会带上，所以 Codex 记下的约定，Claude 和 Gemini 下一次就能看到。
+
+| 谁 | 怎么写 | 怎么删 |
+|---|---|---|
+| 工人 | 在回答最后写一行 `MEMORY: 一句话`，总控直接写入，不需要人确认 | 讨论串里会出现一条「🧠 已记住」，点上面的 **删除这条记忆** |
+| 人，在聊天里 | `@Claude 记住：发布日是周五` | `@Claude 忘记 编号`；`@Claude 记忆` 列出全部和编号 |
+| 人，在命令行 | `python hub.py remember "…"` | `python hub.py forget 编号`；`python hub.py memory` 列出 |
+
+工人写入没有人把关，所以加了几道限制：一步最多 3 条、单条最多 200 字、总共最多 100 条、重复的不记、长得像密钥的不记。每条都带来源（哪个工人、哪个任务、哪天），如果那次调用读过 `inbox/` 里的外部内容，来源里会标「读过 inbox」，方便你判断要不要删。来源只留在文件里，不进提示词。
+
+只有白名单里的用户能派活、点按钮、读写和删除记忆；别人 @ 机器人时，只会收到一句"未授权"和自己的用户 ID。账本、跳数上限、2 轮上限、断点续跑都和命令行完全一样。
 
 先装聊天 SDK（可选依赖，不用聊天功能可以不装）：
 
@@ -244,14 +258,16 @@ chains:
 |---|---|---|
 | claude | `claude -p <prompt> --output-format json` | 取 `result` 和 `usage` |
 | codex | `codex exec --json <prompt>` | JSONL 事件流，取最后一条 `agent_message` |
-| gemini | `gemini -p <prompt> --output-format json` | 取 `response`，token 从 `stats.models` 汇总 |
+| gemini | `gemini -p <prompt> --output-format json --skip-trust` | 取 `response`，token 从 `stats.models` 汇总 |
+
+Gemini CLI 目前不接受个人 Google 账号登录（会提示改用 Antigravity），实测可用的做法是在 aistudio.google.com 生成 API key，填到 `.env` 的 `GEMINI_API_KEY`，并在 `~/.gemini/settings.json` 里把 `security.auth.selectedType` 设为 `gemini-api-key`。
 
 两个可选设置：
 
 - **指定模型**：在 `routes.yaml` 的 `agents` 里写 `codex: {adapter: codex, model: gpt-6-luna}`，调用时会带上对应的模型参数。不写就用 CLI 自己的默认模型。账号用不了默认模型时用它。
 - **只让个别工人走 mock**：在 `.env` 里写 `AGENT_HUB_MOCK_AGENTS=claude,gemini`。适合有的工具已登录、有的还没登录的时候，登录好的照常真实调用。
 
-子进程不加任何跳过权限确认的参数，工人只产出文本，不直接改动文件。各 CLI 的输出格式会随版本变化，如果解析失败，账本会记 `error` 并附上原因，改对应的 `adapters/*.py` 里的 `parse()` 即可。
+子进程不加任何跳过权限确认的参数，工人只产出文本，不直接改动文件。gemini 的 `--skip-trust` 只是让它在无界面模式下肯在项目目录里运行（只对这一次有效，不写入它的信任列表），不放开工具权限。各 CLI 的输出格式会随版本变化，如果解析失败，账本会记 `error` 并附上原因，改对应的 `adapters/*.py` 里的 `parse()` 即可。
 
 </details>
 
@@ -261,13 +277,14 @@ chains:
 agent-hub/
 ├── hub.py              总控入口
 ├── ledger.py           只追加账本
+├── memory.py           共享记忆的读、写、删
 ├── notifiers.py        飞书 / Slack 推送
 ├── chat/               聊天派活：core（与平台无关）、slack_bot、feishu_bot
 ├── routes.yaml         路由与链配置
 ├── adapters/           claude / codex / gemini / mock 适配器
 ├── shared/
 │   ├── RULES.md        唯一规则源（CLAUDE.md、AGENTS.md、GEMINI.md 都是它的软链）
-│   ├── memory.md       共享记忆，每次调用都会带上
+│   ├── memory.md       共享记忆，每次调用都会带上；人和工人都能写
 │   └── skills/         共享技能（.claude/skills、.agents/skills 软链到这里）
 ├── inbox/              外部参考资料
 ├── scripts/            demo、软链重建、截图渲染
@@ -283,13 +300,14 @@ agent-hub/
 .venv/bin/python -m unittest discover -s tests
 ```
 
-覆盖路由、2 轮上限、跳数上限、账本跳过、HUMAN_GATE（交互与非交互）、inbox 隔离、三家 CLI 输出的解析，飞书 / Slack 推送（用本地假服务器，不访问外网），以及聊天派活的全流程：@ 解析、写审分工、重复投递去重、白名单、按钮放行与否决（用假平台，不连 Slack / 飞书）。
+覆盖路由、2 轮上限、跳数上限、账本跳过、HUMAN_GATE（交互与非交互）、inbox 隔离、三家 CLI 输出的解析，飞书 / Slack 推送（用本地假服务器，不访问外网），以及聊天派活的全流程：@ 解析、写审分工、重复投递去重、白名单、按钮放行与否决、共享记忆的写入、列出和删除（用假平台，不连 Slack / 飞书）。
 
 ## 当前限制
 
 - 路由只按关键词匹配，还没有让模型来判断任务类型。
-- 真实 CLI 里只有 codex 跑通过完整回答（命令行和 Slack 各一次）。claude 和 gemini 的成功输出只用样例测过，真实工具只验证过失败路径：未登录、未设置认证方式时，能把 CLI 自己给的原因报出来。接入时请先用 `doctor` 和一个小任务确认。
+- 三家真实 CLI 都在 Slack 里跑通过完整回答：Codex 写、Claude 审，Gemini 写、Claude 审，各一次，都是打回一轮后通过。各 CLI 的登录方式和输出格式会变，接入时请先用 `doctor` 和一个小任务确认。
+- 工人写入共享记忆不经人确认。上面那几道限制挡不住一条内容本身有误导性的记忆，所以请留意讨论串里的「🧠 已记住」，不对就删。
 - 同一时间只适合单进程运行，账本没有加文件锁。
-- Slack 已在真实工作区实测过（mock 模式）：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮的通过与否决；三个机器人同时各答一遍只用假平台测过。飞书的聊天接入按 SDK 接口编写，还没有连真实环境跑过。
+- Slack 已在真实工作区实测过：三个机器人、@ 派活、写审接力、白名单拦截、确认按钮的通过与否决（这两项是 mock 模式下测的），以及共享记忆的写入（人写、Codex 自己写）和删除（按钮、口令）；三个机器人同时各答一遍只用假平台测过。飞书的聊天接入按 SDK 接口编写，还没有连真实环境跑过。
 - `serve` 需要电脑开着；电脑休眠时机器人离线，消息不会排队补发。
 - 飞书只支持一个机器人（见上文），Slack 只响应频道里的 @，不响应私信。

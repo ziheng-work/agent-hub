@@ -27,20 +27,21 @@ class FakePlatform(Platform):
     def __init__(self):
         self.posts = []
 
-    def post(self, agent, thread, title, text, buttons=None):
-        self.posts.append({"agent": agent, "title": title, "text": text, "buttons": buttons})
+    def post(self, agent, thread, title, text, buttons=None, forget=None):
+        self.posts.append({"agent": agent, "title": title, "text": text, "buttons": buttons,
+                           "forget": forget})
 
 
 class ChatTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for k in ("AGENT_HUB_MOCK_REVIEW", "FEISHU_WEBHOOK", "SLACK_WEBHOOK"):
+        for k in ("AGENT_HUB_MOCK_REVIEW", "AGENT_HUB_MOCK_MEMORY", "FEISHU_WEBHOOK", "SLACK_WEBHOOK"):
             os.environ.pop(k, None)
             self.addCleanup(os.environ.pop, k, None)
         self.p = FakePlatform()
         self.b = Bridge(self.p, state=self.tmp, mock="always", allowed={ME}, sync=True,
-                        out=lambda s: None)
+                        out=lambda s: None, memory_path=self.tmp / "memory.md")
         self.n = 0
 
     def say(self, text, mentioned=(), user=ME):
@@ -104,6 +105,40 @@ class ChatTest(unittest.TestCase):
         self.say("claude", [])
         self.assertEqual(self.p.posts[-1]["title"], "用法")
 
+    def test_memory_commands(self):
+        self.say("claude 记住：发布日是周五")
+        post = self.p.posts[-1]
+        self.assertEqual(post["title"], "🧠 已记住")
+        mid = post["forget"]
+        self.assertFalse((self.tmp / "ledger.jsonl").exists())     # 口令不调用工人
+        self.say("记住：发布日是周五")
+        self.assertEqual(self.p.posts[-1]["text"], "已经记过了")
+        self.say("claude 记忆")
+        self.assertIn(mid, self.p.posts[-1]["text"])
+        self.say("记住这个函数然后实现排序", ["claude"])           # 没有冒号或空格：是普通任务
+        self.assertTrue((self.tmp / "ledger.jsonl").exists())
+        self.say(f"忘记 {mid}")
+        self.assertEqual(self.p.posts[-1]["title"], "🗑️ 已删除记忆")
+        self.say(f"忘记 {mid}")
+        self.assertEqual(self.p.posts[-1]["title"], "没找到")
+        self.assertEqual(self.b.hub().memory.items(), [])
+
+    def test_worker_memory_shared_and_delete_button(self):
+        os.environ["AGENT_HUB_MOCK_MEMORY"] = "用户喜欢简短的回答"
+        self.say("你好", ["codex"])
+        note = [p for p in self.p.posts if p["forget"]]
+        self.assertEqual([(p["agent"], p["title"]) for p in note], [("codex", "🧠 已记住")])
+        self.assertNotIn("MEMORY:", " ".join(p["text"] for p in self.p.posts))   # 正文里摘掉了
+        os.environ.pop("AGENT_HUB_MOCK_MEMORY")
+        # 另一个工人的提示词里能看到这条记忆
+        prompt = self.b.hub()._prompt("agent", 1, "x", {}, "", "")
+        self.assertIn("用户喜欢简短的回答", prompt)
+        mid = note[0]["forget"]
+        self.assertEqual(self.b.on_action("U_STRANGER", mid, "forget"), "你没有权限确认这个任务")
+        self.assertIn("已删除记忆", self.b.on_action(ME, mid, "forget"))
+        self.assertEqual(self.b.on_action(ME, mid, "forget"), "这条记忆已经不在了")
+        self.assertNotIn("用户喜欢简短的回答", self.b.hub()._prompt("agent", 1, "x", {}, "", ""))
+
 
 class PlatformParsingTest(unittest.TestCase):
     def test_slack_mention(self):
@@ -120,6 +155,13 @@ class PlatformParsingTest(unittest.TestCase):
         self.assertIn("a&lt;b&gt;&amp;", b[0]["text"]["text"])
         self.assertEqual([e["action_id"] for e in b[1]["elements"]],
                          ["agenthub_approve", "agenthub_reject"])
+
+    def test_slack_and_feishu_forget_button(self):
+        b = blocks("t", "x", None, "abc123")
+        self.assertEqual(b[-1]["elements"][0]["action_id"], "agenthub_forget")
+        self.assertEqual(strip_buttons(b), b[:1])
+        c = card(None, "t", "x", None, "abc123")
+        self.assertEqual(c["elements"][-1]["actions"][0]["value"], {"agenthub": "forget", "tid": "abc123"})
 
     def test_slack_user_ref_and_strip_buttons(self):
         b = blocks("已通过", "由 <@U0ABC> 操作 <script>", "t1")

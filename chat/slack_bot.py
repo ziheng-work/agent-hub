@@ -42,7 +42,7 @@ def parse_mention(event: dict, bot_agents: dict[str, str]) -> dict | None:
             "thread": {"channel": event["channel"], "ts": event.get("thread_ts") or ts}}
 
 
-def blocks(title: str, text: str, buttons: str | None) -> list[dict]:
+def blocks(title: str, text: str, buttons: str | None, forget: str | None = None) -> list[dict]:
     out = [{"type": "section",
             "text": {"type": "mrkdwn", "text": f"*{escape(title)}*\n{escape(text)}"[:2950]}}]
     if buttons:
@@ -51,6 +51,11 @@ def blocks(title: str, text: str, buttons: str | None) -> list[dict]:
              "text": {"type": "plain_text", "text": "通过"}, "value": buttons},
             {"type": "button", "style": "danger", "action_id": "agenthub_reject",
              "text": {"type": "plain_text", "text": "否决"}, "value": buttons},
+        ]})
+    if forget:
+        out.append({"type": "actions", "elements": [
+            {"type": "button", "action_id": "agenthub_forget",
+             "text": {"type": "plain_text", "text": "删除这条记忆"}, "value": forget},
         ]})
     return out
 
@@ -78,20 +83,24 @@ class SlackPlatform(Platform):
                              "SLACK_<工人>_APP_TOKEN")
         self.default = next(iter(self.web))
 
-    def post(self, agent, thread, title, text, buttons=None) -> None:
+    def post(self, agent, thread, title, text, buttons=None, forget=None) -> None:
         web = self.web.get(agent) or self.web[self.default]   # 没配机器人的工人由默认机器人代发
         web.chat_postMessage(channel=thread["channel"], thread_ts=thread["ts"],
-                             text=f"{title}：{text}"[:3000], blocks=blocks(title, text, buttons))
+                             text=f"{title}：{text}"[:3000],
+                             blocks=blocks(title, text, buttons, forget))
 
     def user_ref(self, user: str) -> str:
         return f"<@{user}>"
 
     @staticmethod
-    def _remove_buttons(web, payload: dict) -> None:
+    def _remove_buttons(web, payload: dict, note: str = "") -> None:
         box, msg = payload.get("container", {}), payload.get("message", {})
+        blks = strip_buttons(msg.get("blocks", []))
+        if note:
+            blks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": escape(note)}]})
         try:
             web.chat_update(channel=box["channel_id"], ts=box["message_ts"],
-                            text=msg.get("text", ""), blocks=strip_buttons(msg.get("blocks", [])))
+                            text=msg.get("text", ""), blocks=blks)
         except Exception as e:      # 去不掉按钮不影响任务本身
             print(f"[slack] 去掉按钮失败：{type(e).__name__}")
 
@@ -108,10 +117,11 @@ class SlackPlatform(Platform):
                 for act in req.payload.get("actions", []):
                     if act.get("action_id", "").startswith("agenthub_"):
                         user = req.payload["user"]["id"]
-                        bridge.on_action(user, act["value"],
-                                         act["action_id"].removeprefix("agenthub_"))
+                        kind = act["action_id"].removeprefix("agenthub_")
+                        reply = bridge.on_action(user, act["value"], kind)
                         if user in bridge.allowed:
-                            self._remove_buttons(client.web_client, req.payload)
+                            note = f"🗑️ {reply}（由 <@{user}> 操作）" if kind == "forget" else ""
+                            self._remove_buttons(client.web_client, req.payload, note)
 
         for a, sock in self.sockets.items():
             sock.socket_mode_request_listeners.append(handle)
