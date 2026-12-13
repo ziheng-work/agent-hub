@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from chat.core import Bridge, Platform, parse_agents  # noqa: E402
-from chat.feishu_bot import card, clean_text  # noqa: E402
+from chat.feishu_bot import card, clean_text, done_card  # noqa: E402
 from chat.slack_bot import blocks, parse_mention, status_blocks, strip_buttons  # noqa: E402
 
 NAMES = ["claude", "codex", "gemini"]
@@ -193,6 +193,12 @@ class PlatformParsingTest(unittest.TestCase):
         c = card("codex", "标题", "内容", "tid1")
         self.assertEqual(c["header"]["template"], "indigo")
         self.assertEqual(c["elements"][1]["actions"][0]["value"], {"agenthub": "approve", "tid": "tid1"})
+
+    def test_feishu_done_card_has_no_buttons(self):
+        d = done_card("reject", "已收到，处理中", "ou_x")
+        self.assertEqual([e["tag"] for e in d["elements"]], ["markdown"])
+        self.assertIn("「否决」", d["elements"][0]["content"])
+        self.assertIn("<at id=ou_x></at>", d["elements"][0]["content"])
 
 
 if __name__ == "__main__":

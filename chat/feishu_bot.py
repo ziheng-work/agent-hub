@@ -48,6 +48,15 @@ def card(agent: str | None, title: str, text: str, buttons: str | None,
             "elements": els}
 
 
+def done_card(kind: str, reply: str, user: str) -> dict:
+    """点过按钮后替换原卡片：去掉按钮，免得重复点。"""
+    what = {"approve": "通过", "reject": "否决"}.get(kind)
+    text = f"🗑️ {reply}" if kind == "forget" else f"已选择「{what}」：{reply}"
+    c = card(None, "已处理", f"{text}\n由 <at id={user}></at> 操作", None)
+    c["header"]["template"] = "grey"
+    return c
+
+
 class FeishuPlatform(Platform):
     name = "feishu"
     allow_env = "FEISHU_ALLOWED_USERS"
@@ -61,6 +70,9 @@ class FeishuPlatform(Platform):
             raise SystemExit("没有配置飞书应用：在 .env 里填 FEISHU_APP_ID 和 FEISHU_APP_SECRET")
         self.lark = lark
         self.client = lark.Client.builder().app_id(self.app_id).app_secret(self.secret).build()
+
+    def user_ref(self, user: str) -> str:
+        return f"<at id={user}></at>"   # 卡片 markdown 里会显示成 @名字
 
     def post(self, agent, thread, title, text, buttons=None, forget=None) -> None:
         from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
@@ -93,8 +105,12 @@ class FeishuPlatform(Platform):
             v = data.event.action.value or {}
             if "agenthub" not in v:
                 return P2CardActionTriggerResponse({})
-            msg = bridge.on_action(data.event.operator.open_id, v.get("tid", ""), v["agenthub"])
-            return P2CardActionTriggerResponse({"toast": {"type": "info", "content": msg}})
+            user, kind = data.event.operator.open_id, v["agenthub"]
+            msg = bridge.on_action(user, v.get("tid", ""), kind)
+            resp = {"toast": {"type": "info", "content": msg}}
+            if user in bridge.allowed:
+                resp["card"] = {"type": "raw", "data": done_card(kind, msg, user)}
+            return P2CardActionTriggerResponse(resp)
 
         handler = (lark.EventDispatcherHandler.builder("", "")
                    .register_p2_im_message_receive_v1(on_message)
