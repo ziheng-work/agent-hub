@@ -183,11 +183,20 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
 
 ### 接入你自己的 AI
 
-只要它能在终端里一句命令问答（ollama 本地模型、你自己写的 agent 脚本、别家的 CLI），就能当第四个、第五个工人用，不用写代码：
+不只 Claude、Codex、Gemini，别的 AI 也能当第四个、第五个工人，不用写代码。在访达里打开 `scripts`，双击 **接入我的AI.command**（或者在终端运行 `python hub.py add-agent`），按提示走三步：
 
-1. 在访达里打开 `scripts`，双击 **接入我的AI.command**（或者在终端运行 `python hub.py add-agent`）
-2. 按提示填三样：**名字**（聊天时用它叫）、**怎么运行它**（问题的位置写成 `{prompt}`，比如 `ollama run qwen3 {prompt}`）、**花不花钱**
-3. 它会先问一句「用一句话介绍你自己」测一下，通了就写进 `routes.yaml`
+1. **起个名字**，聊天时用它叫，比如 `qwen`
+2. **选它是哪一种**：
+
+   | 选项 | 你要做的 |
+   |---|---|
+   | 装在这台电脑上的 Ollama 模型 | 从自动列出的已下载模型里选一个 |
+   | 有 API 的模型（DeepSeek、通义千问、智谱、LM Studio，或任何兼容 OpenAI 接口的服务） | 选服务商（或贴接口地址）、贴密钥、从自动列出的模型里选一个 |
+   | 其他命令行工具，或你自己写的脚本 | 写一句运行命令，问题的位置写成 `{prompt}`，比如 `python3 my_agent.py {prompt}` |
+
+3. **选花不花钱**，会标在它每条回答的标题上
+
+每条路都会先问它一句「用一句话介绍你自己」测一下，通了才写进 `routes.yaml`。密钥只存在本机的 `.env` 里，不进 `routes.yaml`，也不进仓库。
 
 然后在飞书 / Slack 里直接叫它的名字，比如「qwen 帮我总结一下」「qwen claude 写周报」（qwen 写、claude 审），不用重启。在聊天里发「接入」也会看到这几步。
 

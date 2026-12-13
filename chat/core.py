@@ -47,11 +47,14 @@ FORGET = re.compile(r"^(?:忘记|删除记忆|forget)\s*[:：]?\s*`?([0-9a-f]{6}
 LIST = re.compile(r"^(?:记忆|记忆列表|memory)$", re.I)
 CONNECT = re.compile(r"^(?:接入|接入我的\s*AI|接入\s*agent|添加工人|add[\s-]?agent)$", re.I)
 CONNECT_HELP = (
-    "接入你自己的 AI，在运行机器人的那台电脑上做：\n"
+    "不只 claude、codex、gemini，别的 AI 也能接进来。在运行机器人的那台电脑上做：\n"
     "1. 打开 agent-hub 文件夹 → scripts，双击 **接入我的AI.command**\n"
-    "2. 按提示填三样：名字、怎么运行它、花不花钱（它会先帮你测一次）\n"
+    "2. 起个名字，再选它是哪一种：\n"
+    "　· 本机的 Ollama 模型：从列表里选一个\n"
+    "　· 有 API 的模型（DeepSeek、通义千问、智谱……）：贴密钥，从列表里选模型\n"
+    "　· 其他命令行工具或自己的脚本：写一句运行命令\n"
     "3. 回到这里，用名字叫它就行，比如「qwen 帮我总结一下」\n\n"
-    "不用重启机器人。能在终端里一句命令问答的 AI 都能接（ollama、自己写的脚本、别家 CLI）。")
+    "它会先帮你测一次，通了才保存。不用重启机器人；密钥只存在那台电脑上。")
 MODEL = re.compile(r"^(?:模型|切换模型|换模型|models?)(?:\s*[:：]?\s*([A-Za-z]+)[\s:：=]+(.+?))?\s*$", re.I)
 
 

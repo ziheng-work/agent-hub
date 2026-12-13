@@ -345,7 +345,7 @@ class Hub:
 
 def doctor(out: Callable[[str], None] = print) -> None:
     for name, cls in REAL.items():
-        if name == "command":       # 自己接入的 AI 在 routes.yaml 里，不在这里检查
+        if name in ("command", "api"):   # 自己接入的 AI 在 routes.yaml 里，不在这里检查
             continue
         ok = cls().available()
         out(f"{name:<7} {'可用' if ok else '未安装 → 使用 mock'}")

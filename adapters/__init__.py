@@ -1,6 +1,7 @@
 """三个 CLI 工人的统一入口。所有适配器的 run() 都返回 {text, usage, raw}。"""
 from __future__ import annotations
 
+from .api import ApiAdapter
 from .base import Adapter, AdapterError
 from .claude import ClaudeAdapter
 from .codex import CodexAdapter
@@ -13,6 +14,7 @@ REAL: dict[str, type[Adapter]] = {
     "codex": CodexAdapter,
     "gemini": GeminiAdapter,
     "command": CommandAdapter,     # 接入任意命令行 AI：routes.yaml 里写 cmd
+    "api": ApiAdapter,             # 接入兼容 OpenAI 接口的模型：routes.yaml 里写 url 和 model
 }
 
 
