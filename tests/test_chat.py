@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from chat.core import Bridge, Platform, parse_agents  # noqa: E402
 from chat.feishu_bot import card, clean_text  # noqa: E402
-from chat.slack_bot import blocks, parse_mention, strip_buttons  # noqa: E402
+from chat.slack_bot import blocks, parse_mention, status_blocks, strip_buttons  # noqa: E402
 
 NAMES = ["claude", "codex", "gemini"]
 ME = "U_ME"
@@ -102,6 +102,15 @@ class ChatTest(unittest.TestCase):
         self.b.on_action(ME, self.p.posts[-1]["buttons"], "reject")
         self.assertIn("已否决", self.p.posts[-1]["title"])
 
+    def test_free_tier_note_and_error_hint(self):
+        self.say("你好", ["gemini"])
+        self.assertIn("免费额度·未付费", self.p.posts[1]["title"])
+        self.say("你好", ["codex"])
+        self.assertNotIn("免费额度", self.p.posts[-2]["title"])
+        from chat.core import explain_error
+        self.assertIn("额度用完了", explain_error("gemini（免费额度·未付费）：You have exhausted your daily quota"))
+        self.assertIn("没登录", explain_error("claude 退出码 1: Not logged in"))
+
     def test_empty_task_shows_usage(self):
         self.say("claude", [])
         self.assertEqual(self.p.posts[-1]["title"], "用法")
@@ -163,6 +172,13 @@ class PlatformParsingTest(unittest.TestCase):
         self.assertEqual(strip_buttons(b), b[:1])
         c = card(None, "t", "x", None, "abc123")
         self.assertEqual(c["elements"][-1]["actions"][0]["value"], {"agenthub": "forget", "tid": "abc123"})
+
+    def test_slack_status_blocks(self):
+        on = json.dumps(status_blocks(True, 1700000060, 1700000000), ensure_ascii=False)
+        self.assertIn("主机在线", on)
+        self.assertIn("<!date^1700000060^{ago}|", on)     # 「几分钟前」由 Slack 客户端算
+        self.assertIn("超过 2 分钟", on)
+        self.assertIn("主机离线", json.dumps(status_blocks(False, 1700000060, 1700000000), ensure_ascii=False))
 
     def test_slack_user_ref_and_strip_buttons(self):
         b = blocks("已通过", "由 <@U0ABC> 操作 <script>", "t1")

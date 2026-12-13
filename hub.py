@@ -160,7 +160,7 @@ class Hub:
                     self.notify({"task_id": tid, "route": route["name"], "status": status,
                                  "task": task.strip()[:200], "note": note})
             self.out(f"结束：{status}" + (f"（{note}）" if note else ""))
-            return {"task_id": tid, "status": status, "run_dir": str(run_dir)}
+            return {"task_id": tid, "status": status, "run_dir": str(run_dir), "note": note}
 
         draft = feedback = ""
         rnd, i = 1, 0
@@ -193,7 +193,8 @@ class Hub:
                 except AdapterError as e:
                     self.ledger.append(task_id=tid, route=route["name"], step=sid, round=rnd,
                                        agent=agent, status="error", note=str(e))
-                    return finish("error", str(e))
+                    note = self.cfg["agents"].get(agent, {}).get("note")
+                    return finish("error", f"{agent}（{note}）：{e}" if note else str(e))
                 hops += 1
                 text, notes = memory.extract(res["text"])
                 saved = []
@@ -221,7 +222,7 @@ class Hub:
                 if on_step:
                     on_step({"task_id": tid, "step": sid, "round": rnd, "agent": agent,
                              "role": step["role"], "text": text, "mock": adapter.is_mock,
-                             "memories": saved,
+                             "memories": saved, "note": self.cfg["agents"][agent].get("note", ""),
                              "hops": hops, "max_hops": max_hops})
 
             if "pass_token" in step:    # 评审步骤

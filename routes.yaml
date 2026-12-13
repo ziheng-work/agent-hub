@@ -7,7 +7,8 @@ agents:
   # 可选 model：给这个工人指定模型，不写就用 CLI 自己的默认
   claude: {adapter: claude}
   codex:  {adapter: codex, model: gpt-6-luna}
-  gemini: {adapter: gemini, model: gemini-3.5-flash-lite}   # 免费 API key：pro 没有额度，flash 每天额度很少
+  # note 会显示在聊天里这个工人每条回复的标题上
+  gemini: {adapter: gemini, model: gemini-3.5-flash-lite, note: 免费额度·未付费}   # 免费 API key：pro 没有额度，flash 每天额度很少
 
 routes:
   # 按顺序匹配，第一个命中的生效

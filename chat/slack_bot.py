@@ -5,12 +5,17 @@
   SLACK_CODEX_BOT_TOKEN=...         SLACK_CODEX_APP_TOKEN=...
   SLACK_GEMINI_BOT_TOKEN=...        SLACK_GEMINI_APP_TOKEN=...
   SLACK_ALLOWED_USERS=U01ABCDEF     只有这些用户能派活、点按钮（逗号分隔）
+  SLACK_STATUS_CHANNEL=C01ABCDEF    可选：在这个频道里放一条主机在线状态，每分钟更新
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+import signal
 import threading
+import time
+from pathlib import Path
 
 from .core import Bridge, Platform
 
@@ -60,6 +65,25 @@ def blocks(title: str, text: str, buttons: str | None, forget: str | None = None
     return out
 
 
+HEARTBEAT_SEC = 60
+
+
+def status_blocks(online: bool, now: float, since: float) -> list[dict]:
+    """主机状态消息。时间用 Slack 的 <!date> 写，客户端会按看的人的时区显示，「几分钟前」也会自己走。"""
+    ago = f"<!date^{int(now)}^{{ago}}|{time.strftime('%H:%M', time.localtime(now))}>"
+    at = f"<!date^{int(since)}^{{date_short_pretty}} {{time}}|{time.strftime('%m-%d %H:%M', time.localtime(since))}>"
+    if online:
+        head = "🟢 *主机在线* 可以 @ 工人派活"
+        body = (f"最后心跳：{ago}（每分钟更新一次）· 本次上线：{at}\n"
+                f"如果「最后心跳」超过 2 分钟，说明主机已经离线（电脑休眠、关机、断网或服务退出），"
+                "这时 @ 工人不会有回应，消息也不会补发。")
+    else:
+        head = "🔴 *主机离线* 服务已停止，@ 工人不会有回应"
+        body = f"停止时间：{ago} · 上次上线：{at}\n在主机上运行 `python hub.py serve slack` 重新上线。"
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": head}},
+            {"type": "context", "elements": [{"type": "mrkdwn", "text": body}]}]
+
+
 class SlackPlatform(Platform):
     name = "slack"
     allow_env = "SLACK_ALLOWED_USERS"
@@ -104,6 +128,31 @@ class SlackPlatform(Platform):
         except Exception as e:      # 去不掉按钮不影响任务本身
             print(f"[slack] 去掉按钮失败：{type(e).__name__}")
 
+    # ---------- 主机在线状态 ----------
+    def _status(self, channel: str, state: Path, online: bool, since: float) -> None:
+        """更新（没有就新发）频道里那条状态消息；消息位置存在 slack_status.json，重启后还改同一条。"""
+        web = self.web[self.default]
+        now = time.time()
+        blks = status_blocks(online, now, since)
+        text = "主机在线" if online else "主机离线"
+        saved = json.loads(state.read_text()) if state.exists() else {}
+        try:
+            if saved.get("channel") == channel and saved.get("ts"):
+                web.chat_update(channel=channel, ts=saved["ts"], text=text, blocks=blks)
+                return
+        except Exception:
+            pass    # 原消息被删了之类：下面重新发一条
+        ts = web.chat_postMessage(channel=channel, text=text, blocks=blks)["ts"]
+        state.write_text(json.dumps({"channel": channel, "ts": ts}))
+
+    def _heartbeat(self, channel: str, state: Path, since: float) -> None:
+        while True:
+            time.sleep(HEARTBEAT_SEC)
+            try:
+                self._status(channel, state, True, since)
+            except Exception as e:      # 断网时更新失败：恢复后下一次会补上
+                print(f"[slack] 心跳更新失败：{type(e).__name__}")
+
     def serve(self, bridge: Bridge) -> None:
         from slack_sdk.socket_mode.response import SocketModeResponse
 
@@ -127,4 +176,22 @@ class SlackPlatform(Platform):
             sock.socket_mode_request_listeners.append(handle)
             sock.connect()
             print(f"[slack] {a} 已上线")
-        threading.Event().wait()     # 一直挂着，Ctrl-C 退出
+
+        channel = os.environ.get("SLACK_STATUS_CHANNEL", "").strip()
+        state = Path(bridge.state or bridge.root) / "slack_status.json"
+        since = time.time()
+        if channel:
+            self._status(channel, state, True, since)
+            threading.Thread(target=self._heartbeat, args=(channel, state, since), daemon=True).start()
+            print(f"[slack] 在线状态每 {HEARTBEAT_SEC} 秒更新一次")
+        # 被正常停掉（Ctrl-C 或 kill）时把状态改成离线；断电、休眠来不及改，靠「最后心跳」的时间判断
+        signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        try:
+            threading.Event().wait()
+        finally:
+            if channel:
+                try:
+                    self._status(channel, state, False, since)
+                    print("[slack] 已把状态改成离线")
+                except Exception as e:
+                    print(f"[slack] 改离线状态失败：{type(e).__name__}")

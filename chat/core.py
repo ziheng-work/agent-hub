@@ -43,6 +43,20 @@ FORGET = re.compile(r"^(?:忘记|删除记忆|forget)\s*[:：]?\s*`?([0-9a-f]{6}
 LIST = re.compile(r"^(?:记忆|记忆列表|memory)$", re.I)
 
 
+def explain_error(note: str) -> str:
+    """把常见的出错原因换成人话，原文附在后面。"""
+    low = note.lower()
+    if "quota" in low or "429" in low or "rate limit" in low:
+        hint = "额度用完了。用的是免费额度（未付费）的话，一般第二天恢复；也可以先 @ 别的工人。"
+    elif "not logged in" in low or "auth" in low or "login" in low:
+        hint = "这个工人的 CLI 没登录，要在主机上重新登录。"
+    elif "超时" in note:
+        hint = "工人太久没回，可能卡住或在排队重试。"
+    else:
+        hint = "出错了。"
+    return f"{hint}\n原因：{note[:400]}"
+
+
 class Platform:
     """平台适配的接口。agent=None 表示用总控自己的身份发。"""
     name = "base"
@@ -212,7 +226,8 @@ class Bridge:
 
         def on_step(ev: dict) -> None:
             mock = " · mock" if ev["mock"] else ""
-            title = f"{ev['agent']} · {ROLE.get(ev['role'], ev['role'])} 第{ev['round']}轮{mock}"
+            note = f" · {ev['note']}" if ev.get("note") else ""
+            title = f"{ev['agent']} · {ROLE.get(ev['role'], ev['role'])} 第{ev['round']}轮{mock}{note}"
             text = ev["text"] if len(ev["text"]) <= MAX_TEXT else \
                 ev["text"][:MAX_TEXT] + f"\n…（已截断，完整内容在 runs/{tid}/）"
             self.p.post(ev["agent"], thread, title, text)
@@ -228,6 +243,8 @@ class Bridge:
             lines.append("账本里已有这些步骤的结果，没有重新调用工人。")
         if status == "completed":
             lines.append(f"最终稿在 `runs/{tid}/final.md`")
+        if status == "error":
+            lines.append(explain_error(res.get("note", "")))
         if status == "waiting_human":
             lines.append("看过上面的稿件后，点下面的按钮。")
         self.p.post(None, thread, STATUS.get(status, status), "\n".join(lines),
