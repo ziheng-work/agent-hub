@@ -12,11 +12,13 @@
   python hub.py memory                # 列出共享记忆和编号
   python hub.py forget 编号            # 删除一条共享记忆
   python hub.py notify-test           # 给已配置的飞书 / Slack 发一条测试消息
+  python hub.py add-agent             # 接入你自己的 AI，按提示填三步
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import secrets
 import sys
@@ -48,6 +50,11 @@ class Hub:
         self.root = Path(root)
         self.state = Path(state) if state else self.root      # ledger.jsonl 和 runs/ 放这里
         self.cfg = yaml.safe_load((self.root / "routes.yaml").read_text(encoding="utf-8"))
+        self.models_file = self.state / "models.json"   # 聊天里切换的模型，覆盖 routes.yaml
+        if self.models_file.exists():
+            for a, m in json.loads(self.models_file.read_text(encoding="utf-8")).items():
+                if a in self.cfg["agents"]:
+                    self.cfg["agents"][a]["model"] = m
         self.defaults = self.cfg.get("defaults") or {}
         self.mock = mock or self.defaults.get("mock", "auto")
         # 只让个别工人走 mock（比如还没登录的），其余照常：AGENT_HUB_MOCK_AGENTS=claude,gemini
@@ -58,6 +65,36 @@ class Hub:
         self.out = out
         notifiers.load_dotenv(self.root / ".env")
         self.channels, self.notify_on = notifiers.build(self.cfg.get("notify"))
+
+    # ---------- 模型切换 ----------
+    def model_label(self, agent: str) -> str:
+        """当前模型的显示名：在 models 选项里就用按钮文字，否则用模型 ID，没设就是「CLI 默认」。"""
+        a = self.cfg["agents"][agent]
+        m = a.get("model")
+        names = {v: k for k, v in (a.get("models") or {}).items()}
+        return names.get(m, m or "CLI 默认")
+
+    def tags(self, agent: str) -> str:
+        """付费/免费和备注，显示在回复标题上，比如「免费额度·未付费」。"""
+        a = self.cfg["agents"].get(agent, {})
+        return " · ".join(x for x in (a.get("billing"), a.get("note")) if x)
+
+    def set_model(self, agent: str, choice: str) -> str:
+        """choice 可以是模型 ID、按钮文字，或其中一段（比如 opus）。返回切换后的模型 ID。"""
+        if agent not in self.cfg["agents"]:
+            raise ValueError(f"没有叫 {agent} 的工人")
+        opts = self.cfg["agents"][agent].get("models") or {}
+        key = choice.strip().lower()
+        hits = [v for k, v in opts.items() if key in (k.lower(), v.lower())] or \
+               [v for k, v in opts.items() if key in k.lower().replace(" ", "") or key in v.lower()]
+        if len(set(hits)) != 1:
+            names = "、".join(opts) or "（routes.yaml 里没写 models）"
+            raise ValueError(f"{agent} 没有唯一匹配「{choice}」的模型，可选：{names}")
+        saved = json.loads(self.models_file.read_text(encoding="utf-8")) if self.models_file.exists() else {}
+        saved[agent] = hits[0]
+        self.models_file.write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8")
+        self.cfg["agents"][agent]["model"] = hits[0]
+        return hits[0]
 
     def notify(self, ev: dict) -> int:
         """推送到飞书 / Slack；失败只提示和记账，不影响任务。返回成功的渠道数。"""
@@ -185,15 +222,16 @@ class Hub:
                 if hops >= max_hops:
                     return finish("hop_limit", f"跳数达到上限 {max_hops}")
                 try:
-                    adapter = get_adapter(self.cfg["agents"][agent]["adapter"],
+                    conf = self.cfg["agents"][agent]
+                    adapter = get_adapter(conf["adapter"],
                                           "always" if agent in self.mock_agents else self.mock,
-                                          self.cfg["agents"][agent].get("model"))
+                                          conf.get("model"), conf)
                     res = adapter.run(self._prompt(step["role"], rnd, task, step, draft, feedback),
                                       cwd=str(self.root), timeout=timeout)
                 except AdapterError as e:
                     self.ledger.append(task_id=tid, route=route["name"], step=sid, round=rnd,
                                        agent=agent, status="error", note=str(e))
-                    note = self.cfg["agents"].get(agent, {}).get("note")
+                    note = self.tags(agent)
                     return finish("error", f"{agent}（{note}）：{e}" if note else str(e))
                 hops += 1
                 text, notes = memory.extract(res["text"])
@@ -222,7 +260,7 @@ class Hub:
                 if on_step:
                     on_step({"task_id": tid, "step": sid, "round": rnd, "agent": agent,
                              "role": step["role"], "text": text, "mock": adapter.is_mock,
-                             "memories": saved, "note": self.cfg["agents"][agent].get("note", ""),
+                             "memories": saved, "note": self.tags(agent),
                              "hops": hops, "max_hops": max_hops})
 
             if "pass_token" in step:    # 评审步骤
@@ -307,6 +345,8 @@ class Hub:
 
 def doctor(out: Callable[[str], None] = print) -> None:
     for name, cls in REAL.items():
+        if name == "command":       # 自己接入的 AI 在 routes.yaml 里，不在这里检查
+            continue
         ok = cls().available()
         out(f"{name:<7} {'可用' if ok else '未安装 → 使用 mock'}")
 
@@ -359,12 +399,20 @@ def main(argv: list[str] | None = None) -> int:
     fg = sub.add_parser("forget", help="按编号删除一条共享记忆")
     fg.add_argument("memory_id")
     sub.add_parser("notify-test", help="给已配置的飞书 / Slack 发一条测试消息")
+    sub.add_parser("add-agent", help="接入你自己的 AI：按提示填三步，测通后写进 routes.yaml")
     args = ap.parse_args(argv)
     notifiers.load_dotenv(ROOT / ".env")
 
     if args.cmd == "doctor":
         doctor()
         return 0
+    if args.cmd == "add-agent":
+        import addagent
+        try:
+            return addagent.wizard(ROOT)
+        except (KeyboardInterrupt, EOFError):
+            print("\n已退出，什么都没改。")
+            return 1
     if args.cmd == "serve":
         return serve(args.platform, args.state, "always" if args.mock else None)
     mem = memory.Memory(ROOT / "shared" / "memory.md")

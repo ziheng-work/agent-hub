@@ -27,9 +27,9 @@ class FakePlatform(Platform):
     def __init__(self):
         self.posts = []
 
-    def post(self, agent, thread, title, text, buttons=None, forget=None):
+    def post(self, agent, thread, title, text, buttons=None, forget=None, options=None):
         self.posts.append({"agent": agent, "title": title, "text": text, "buttons": buttons,
-                           "forget": forget})
+                           "forget": forget, "options": options})
 
 
 class ChatTest(unittest.TestCase):
@@ -47,6 +47,37 @@ class ChatTest(unittest.TestCase):
     def say(self, text, mentioned=(), user=ME):
         self.n += 1
         self.b.on_message(f"m{self.n}", user, text, list(mentioned), THREAD)
+
+    def test_model_panel_and_switch(self):
+        self.say("模型")
+        post = self.p.posts[-1]
+        self.assertEqual(post["title"], "🧩 当前模型")
+        self.assertIn("**claude**：Fable 5.2", post["text"])
+        claude_row = post["options"][0]
+        self.assertEqual([b["primary"] for b in claude_row][:2], [True, False])
+        # 点按钮切到 Opus：存进 state 下的 models.json，下一个 Hub 读得到
+        reply = self.b.on_action(ME, "claude=claude-opus-5-5", "model")
+        self.assertIn("Opus 5.5", reply)
+        self.assertEqual(self.b.hub().cfg["agents"]["claude"]["model"], "claude-opus-5-5")
+        self.assertTrue((self.tmp / "models.json").exists())
+        # 文字口令，写一段名字就行
+        self.say("模型 codex 5.6")
+        self.assertEqual(self.p.posts[-1]["title"], "🧩 已切换")
+        self.assertEqual(self.b.hub().cfg["agents"]["codex"]["model"], "gpt-5.6-luna")
+        self.say("模型 codex sol")
+        self.assertEqual(self.p.posts[-1]["title"], "没切换")
+        self.assertEqual(self.b.on_action("U_STRANGER", "claude=claude-sonnet-5-5", "model"),
+                         "你没有权限确认这个任务")
+        self.assertEqual(self.b.hub().cfg["agents"]["claude"]["model"], "claude-opus-5-5")
+
+    def test_model_buttons_render(self):
+        rows = [[{"text": "claude · Opus", "act": "model", "value": "claude=claude-opus-5-5",
+                  "primary": True}]]
+        btn = card(None, "t", "x", None, options=rows)["elements"][1]["actions"][0]
+        self.assertEqual(btn["value"], {"agenthub": "model", "tid": "claude=claude-opus-5-5"})
+        self.assertEqual(btn["type"], "primary")
+        el = blocks("t", "x", None, options=rows)[1]["elements"][0]
+        self.assertEqual(el["action_id"].removeprefix("agenthub_").split("__")[0], "model")
 
     def test_parse_agents(self):
         self.assertEqual(parse_agents("Codex, claude：实现排序", NAMES), (["codex", "claude"], "实现排序"))

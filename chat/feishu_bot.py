@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from .core import Bridge, Platform
+from .core import Bridge, Platform, model_panel
 
 HEARTBEAT_SEC = 60
 STATUS_CMD = re.compile(r"^\s*(在线)?状态\s*$")
@@ -48,8 +48,13 @@ def fix_inline_code(text: str) -> str:
 
 
 def card(agent: str | None, title: str, text: str, buttons: str | None,
-         forget: str | None = None) -> dict:
+         forget: str | None = None, options: list | None = None) -> dict:
     els = [{"tag": "markdown", "content": fix_inline_code(text[:3800])}]
+    for row in options or []:
+        els.append({"tag": "action", "actions": [
+            {"tag": "button", "type": "primary" if b.get("primary") else "default",
+             "text": {"tag": "plain_text", "content": b["text"]},
+             "value": {"agenthub": b["act"], "tid": b["value"]}} for b in row]})
     if buttons:
         els.append({"tag": "action", "actions": [
             {"tag": "button", "type": "primary", "text": {"tag": "plain_text", "content": "通过"},
@@ -113,11 +118,11 @@ class FeishuPlatform(Platform):
     def user_ref(self, user: str) -> str:
         return f"<at id={user}></at>"   # 卡片 markdown 里会显示成 @名字
 
-    def post(self, agent, thread, title, text, buttons=None, forget=None) -> None:
+    def post(self, agent, thread, title, text, buttons=None, forget=None, options=None) -> None:
         from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
 
         body = (ReplyMessageRequestBody.builder()
-                .content(json.dumps(card(agent, title, text, buttons, forget), ensure_ascii=False))
+                .content(json.dumps(card(agent, title, text, buttons, forget, options), ensure_ascii=False))
                 .msg_type("interactive").reply_in_thread(thread.get("in_thread", True)).build())
         resp = self.client.im.v1.message.reply(
             ReplyMessageRequest.builder().message_id(thread["root"]).request_body(body).build())
@@ -188,7 +193,12 @@ class FeishuPlatform(Platform):
             msg = bridge.on_action(user, v.get("tid", ""), kind)
             resp = {"toast": {"type": "info", "content": msg}}
             if user in bridge.allowed:
-                resp["card"] = {"type": "raw", "data": done_card(kind, msg, user)}
+                if kind == "model":     # 换成刷新后的模型卡片，高亮跟着变
+                    title, text, rows = model_panel(bridge.hub())
+                    data = card(None, title, f"{text}\n\n✅ {msg}", None, options=rows)
+                else:
+                    data = done_card(kind, msg, user)
+                resp["card"] = {"type": "raw", "data": data}
             return P2CardActionTriggerResponse(resp)
 
         handler = (lark.EventDispatcherHandler.builder("", "")

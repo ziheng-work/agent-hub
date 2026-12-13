@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from .core import Bridge, Platform
+from .core import Bridge, Platform, model_panel
 
 MENTION = re.compile(r"<@([A-Z0-9]+)>")
 
@@ -47,9 +47,15 @@ def parse_mention(event: dict, bot_agents: dict[str, str]) -> dict | None:
             "thread": {"channel": event["channel"], "ts": event.get("thread_ts") or ts}}
 
 
-def blocks(title: str, text: str, buttons: str | None, forget: str | None = None) -> list[dict]:
+def blocks(title: str, text: str, buttons: str | None, forget: str | None = None,
+           options: list | None = None) -> list[dict]:
     out = [{"type": "section",
             "text": {"type": "mrkdwn", "text": f"*{escape(title)}*\n{escape(text)}"[:2950]}}]
+    for r, row in enumerate(options or []):    # 同一块里 action_id 不能重复，用 __序号 区分
+        out.append({"type": "actions", "elements": [
+            {"type": "button", "action_id": f"agenthub_{b['act']}__{r}_{i}",
+             "text": {"type": "plain_text", "text": b["text"]}, "value": b["value"],
+             **({"style": "primary"} if b.get("primary") else {})} for i, b in enumerate(row)]})
     if buttons:
         out.append({"type": "actions", "elements": [
             {"type": "button", "style": "primary", "action_id": "agenthub_approve",
@@ -107,14 +113,25 @@ class SlackPlatform(Platform):
                              "SLACK_<工人>_APP_TOKEN")
         self.default = next(iter(self.web))
 
-    def post(self, agent, thread, title, text, buttons=None, forget=None) -> None:
+    def post(self, agent, thread, title, text, buttons=None, forget=None, options=None) -> None:
         web = self.web.get(agent) or self.web[self.default]   # 没配机器人的工人由默认机器人代发
         web.chat_postMessage(channel=thread["channel"], thread_ts=thread["ts"],
                              text=f"{title}：{text}"[:3000],
-                             blocks=blocks(title, text, buttons, forget))
+                             blocks=blocks(title, text, buttons, forget, options))
 
     def user_ref(self, user: str) -> str:
         return f"<@{user}>"
+
+    @staticmethod
+    def _refresh_models(web, payload: dict, bridge: Bridge, reply: str) -> None:
+        """点了模型按钮：把那条消息换成刷新后的模型面板。"""
+        box = payload.get("container", {})
+        title, text, rows = model_panel(bridge.hub())
+        try:
+            web.chat_update(channel=box["channel_id"], ts=box["message_ts"], text=title,
+                            blocks=blocks(title, f"{text}\n\n✅ {reply}", None, options=rows))
+        except Exception as e:
+            print(f"[slack] 刷新模型面板失败：{type(e).__name__}")
 
     @staticmethod
     def _remove_buttons(web, payload: dict, note: str = "") -> None:
@@ -166,9 +183,11 @@ class SlackPlatform(Platform):
                 for act in req.payload.get("actions", []):
                     if act.get("action_id", "").startswith("agenthub_"):
                         user = req.payload["user"]["id"]
-                        kind = act["action_id"].removeprefix("agenthub_")
+                        kind = act["action_id"].removeprefix("agenthub_").split("__")[0]
                         reply = bridge.on_action(user, act["value"], kind)
-                        if user in bridge.allowed:
+                        if kind == "model" and user in bridge.allowed:
+                            self._refresh_models(client.web_client, req.payload, bridge, reply)
+                        elif user in bridge.allowed:
                             note = f"🗑️ {reply}（由 <@{user}> 操作）" if kind == "forget" else ""
                             self._remove_buttons(client.web_client, req.payload, note)
 

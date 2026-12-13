@@ -4,11 +4,26 @@ defaults:
   timeout_sec: 300
 
 agents:
-  # 可选 model：给这个工人指定模型，不写就用 CLI 自己的默认
-  claude: {adapter: claude}
-  codex:  {adapter: codex, model: gpt-6-luna}
-  # note 会显示在聊天里这个工人每条回复的标题上
-  gemini: {adapter: gemini, model: gemini-3.5-flash-lite, note: 免费额度·未付费}   # 免费 API key：pro 没有额度，flash 每天额度很少
+  # model：默认用哪个模型，不写就用 CLI 自己的默认
+  # models：聊天里发「模型」时可以点着切换的选项（按钮文字: 模型 ID）；切换结果存在本机 models.json
+  # billing：付费还是免费，显示在「模型」卡片和每条回复的标题上；note 是其他想显示的备注
+  # 接入你自己的 AI：运行 python hub.py add-agent（或双击 scripts/接入我的AI.command），按提示填
+  claude:
+    adapter: claude
+    billing: 付费订阅
+    model: claude-fable-5-2
+    models: {Fable 5.2: claude-fable-5-2, Opus 5.5: claude-opus-5-5, Sonnet 5.5: claude-sonnet-5-5}
+  codex:
+    adapter: codex
+    billing: ChatGPT 账号
+    model: gpt-6-luna
+    # Sol 系列要用 API key 登录 Codex；ChatGPT 账号登录时 CLI 会报「not supported」
+    models: {GPT-6 Luna: gpt-6-luna, GPT-5.6 Luna: gpt-5.6-luna}
+  gemini:
+    adapter: gemini
+    model: gemini-3.5-flash-lite
+    billing: 免费额度·未付费      # 免费 API key：pro 没有额度，flash 每天额度很少
+    models: {3.5 Flash-Lite: gemini-3.5-flash-lite, 3.5 Flash: gemini-3.5-flash}
 
 routes:
   # 按顺序匹配，第一个命中的生效
