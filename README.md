@@ -10,7 +10,7 @@
 ![依赖](https://img.shields.io/badge/依赖-仅%20PyYAML-informational)
 ![离线](https://img.shields.io/badge/离线%20demo-mock%20模式-success)
 ![聊天](https://img.shields.io/badge/聊天派活-飞书%20%7C%20Slack-blueviolet)
-![测试](https://img.shields.io/badge/测试-42%20项通过-brightgreen)
+![测试](https://img.shields.io/badge/测试-43%20项通过-brightgreen)
 ![许可证](https://img.shields.io/badge/许可证-MIT-lightgrey)
 
 <img src="docs/feishu-approve.png" width="820" alt="飞书里：Claude 写稿、Gemini 评审通过后停下等人确认；点「通过」后按钮收起，任务跑完">
@@ -163,14 +163,17 @@ python hub.py notify-test                  # 给飞书 / Slack 发一条测试�
 
 ### 主机在不在线
 
-机器人跑在你自己的电脑上（`hub.py serve slack`），电脑休眠、关机、断网或服务退出时，@ 工人不会有回应，消息也不会补发。在 `.env` 里填 `SLACK_STATUS_CHANNEL=频道ID`，服务会在这个频道里放一条状态消息，建议把它钉选到频道：
+机器人跑在你自己的电脑上，电脑休眠、关机、断网或服务退出时，发消息不会有回应，也不会补发。所以 Slack 和飞书里都可以放一条状态消息，一眼看出主机在不在：
 
-- 🟢 **主机在线**：每分钟更新一次「最后心跳」，时间由 Slack 客户端按「几分钟前」实时显示。超过 2 分钟没更新，就说明主机已经离线。
+- 🟢 **主机在线**：每分钟更新一次「最后心跳」。超过 2 分钟没更新，就说明主机已经离线。
 - 🔴 **主机离线**：服务被正常停掉（Ctrl-C 或 kill）时会自动改成这样。断电、休眠这类来不及改的情况，就看「最后心跳」的时间。
 
-<p align="center"><img src="docs/slack-status.png" width="640" alt="Slack 频道里钉选的状态消息：主机在线，可以 @ 工人派活，最后心跳不到 1 分钟前"></p>
-
 重启后改的还是同一条消息，不会刷屏。
+
+| Slack：钉选在频道里 | 飞书：同一张卡片变绿 / 变红 |
+|:---:|:---:|
+| <img src="docs/slack-status.png" width="400" alt="Slack 频道里钉选的状态消息：主机在线，可以 @ 工人派活，最后心跳不到 1 分钟前"> | <img src="docs/feishu-status.png" width="400" alt="飞书状态卡片：运行中是绿色的主机在线，服务停掉后同一张卡片变成红色的主机离线"> |
+| 在 `.env` 里填 `SLACK_STATUS_CHANNEL=频道ID`；时间由 Slack 按「几分钟前」显示 | 在想看状态的会话里给机器人发「在线状态」；时间是主机上的钟点 |
 
 ### 免费额度的工人
 
@@ -345,7 +348,7 @@ agent-hub/
 └── LICENSE             MIT 许可证
 ```
 
-运行时生成的 `ledger.jsonl`、`chat_threads.jsonl`、`runs/`、`.demo/`，以及存放密钥的 `.env`，都已加入 `.gitignore`。
+运行时生成的 `ledger.jsonl`、`chat_threads.jsonl`、`runs/`、`.demo/`、`slack_status.json`、`feishu_status.json`，以及存放密钥的 `.env`，都已加入 `.gitignore`。
 
 ## 测试
 
@@ -357,19 +360,19 @@ agent-hub/
 
 ## 实测情况
 
-下面这些都在真实的 Slack 工作区和飞书企业里、用真实的 CLI 回答跑过（标了 mock 的除外）。命令行和聊天走的是同一套总控代码，另有 42 项离线单元测试覆盖。
+下面这些都在真实的 Slack 工作区和飞书企业里、用真实的 CLI 回答跑过。命令行和聊天走的是同一套总控代码，另有 43 项离线单元测试覆盖。
 
 | 功能 | Slack | 飞书 |
 |---|:---:|:---:|
-| 一个工人单独回答 | ✅ | 未单独测 |
+| 一个工人单独回答 | ✅ | ✅ |
 | 写 → 审接力（打回一轮后通过） | ✅ Codex→Claude、Gemini→Claude | ✅ Codex→Claude |
 | 需要人确认：点「通过」 | ✅ | ✅ |
-| 需要人确认：点「否决」 | mock 模式 | ✅ |
+| 需要人确认：点「否决」 | ✅ | ✅ |
 | 三个工人各答一遍 | ✅（排队依次回答，不是同时） | — |
 | 共享记忆：人写、删除按钮 | ✅ | ✅ |
-| 共享记忆：工人自己写 | ✅ Codex | 未测 |
+| 共享记忆：工人自己写 | ✅ Codex | ✅ Claude |
 | 白名单拦截陌生人 | ✅ | ✅ |
-| 主机在线 / 离线状态消息 | ✅ | 暂不支持 |
+| 主机在线 / 离线状态消息 | ✅ | ✅ |
 
 ## 隐私与安全
 

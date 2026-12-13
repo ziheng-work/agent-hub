@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from chat.core import Bridge, Platform, parse_agents  # noqa: E402
-from chat.feishu_bot import card, clean_text, done_card, fix_inline_code  # noqa: E402
+from chat.feishu_bot import STATUS_CMD, card, clean_text, done_card, fix_inline_code, status_card  # noqa: E402
 from chat.slack_bot import blocks, parse_mention, status_blocks, strip_buttons  # noqa: E402
 
 NAMES = ["claude", "codex", "gemini"]
@@ -197,6 +197,15 @@ class PlatformParsingTest(unittest.TestCase):
     def test_feishu_inline_code_outside_fences_only(self):
         s = "任务 `abc` 完成\n```python\nx = `y`\n```\n再看 `z`"
         self.assertEqual(fix_inline_code(s), "任务 **abc** 完成\n```python\nx = `y`\n```\n再看 **z**")
+
+    def test_feishu_status_card(self):
+        on, off = status_card(True, 1_800_000_000, 1_799_990_000), status_card(False, 1_800_000_000, 1_799_990_000)
+        self.assertTrue(on["config"]["update_multi"])
+        self.assertEqual((on["header"]["template"], off["header"]["template"]), ("green", "red"))
+        self.assertIn("主机在线", on["header"]["title"]["content"])
+        self.assertIn("serve feishu", off["elements"][0]["content"])
+        self.assertTrue(STATUS_CMD.match(" 在线状态 ") and STATUS_CMD.match("状态"))
+        self.assertFalse(STATUS_CMD.match("看看状态怎么样"))
 
     def test_feishu_done_card_has_no_buttons(self):
         d = done_card("reject", "已收到，处理中", "ou_x")

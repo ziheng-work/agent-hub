@@ -8,6 +8,7 @@ ledger.jsonl
 runs/
 chat_threads.jsonl
 slack_status.json
+feishu_status.json
 .demo/
 
 # 通知密钥
